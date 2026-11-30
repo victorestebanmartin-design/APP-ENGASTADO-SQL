@@ -82,6 +82,21 @@ cuanto se va la luz de la fuente de 5 V. Por eso:
   siempre trae el botón «Continuar sin confirmar». Un microinterruptor roto no
   puede dejar a un operario sin trabajar.
 
+**Bloques de entradas** (`bloques` dentro de `ptl_micros`, editor en
+`static/js/admin-ptl-bloques.js`): un bloque por MCP23017. Lo fija la
+**dirección** (0x20 = master, 0x21 = slave 1…), no el orden en que conteste
+el bus. Cada bloque es la lista de entradas en el orden de sus LEDs, y una
+entrada deshabilitada no tiene LED. Entrada `0` = LED **sin sensor**: existe y
+conserva su número, pero no se lee (micro roto o sin montar). Quitar el sensor
+de un LED no renumera nada; el nº de LEDs del bloque solo cambia a propósito. Toda la lógica de la placa sigue hablando
+en número de LED: la traducción está solo en `_entradas`/`_leer_micros`.
+Los terminales van por número de LED y cambiar los bloques no los mueve.
+Si alguno cambia de bloque o de posición, se avisa (409) y se confirma.
+Lista vacía = lectura de siempre (16 por expansor).
+La polaridad (`invertidos`) es del micro, no del LED: al cambiar los bloques
+se va con su entrada (`_invertidos_reubicar`). El asistente «Aprender» la
+graba por entrada (`logica`: qué lee con la gaveta dentro), LED a LED.
+
 Al tocar `esp32/lib/*.py` acuérdate de subir `FW_VERSION` en
 `esp32/micropython/lector_puesto.py`:
 esa carpeta entra entera en el manifiesto OTA, pero la placa solo se actualiza

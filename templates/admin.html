@@ -605,19 +605,44 @@
 
                     <h3 class="admin-subgrupo">⚙️ Ajustes del puesto <span>se guardan y los usa el pick-to-light de verdad</span></h3>
 
-                    <!-- Logica de los micro-interruptores (NC/NA + canales sin cablear) -->
+                    <!-- Bloques de entradas: un bloque por multiplexor MCP23017 -->
+                    <div class="card">
+                        <h2>🧩 Bloques de entradas (multiplexores)</h2>
+                        <p class="instruccion">
+                            Cada multiplexor es un bloque de hasta 16 entradas y 16 LEDs. Quién es quién lo
+                            fijan los puentes A0-A2: <strong>0x20 = MASTER</strong>, 0x21 = SLAVE 1, 0x22 = SLAVE 2…
+                            Ponlos seguidos.<br>
+                            Los LEDs van siempre en orden por la tira; las entradas no. Para cada LED, elige qué
+                            entrada lee, o pulsa <strong>🎓 Aprender orden</strong>: se enciende el LED, sacas su
+                            gaveta y la placa apunta sola qué entrada ha cambiado.<br>
+                            Pincha una entrada para <strong>deshabilitarla</strong> si no la usas: deja de leerse y
+                            su LED se descuenta, así que el primer LED del bloque siguiente va justo detrás del
+                            último de este.<br>
+                            Los terminales siguen asignados a su número de LED. Si al guardar alguno cambia de
+                            bloque o de posición, se avisa antes y no se mueve nada solo.
+                        </p>
+                        <div class="fila-acciones">
+                            <button class="btn-secondary" onclick="ptlBloquesDetectar()">🔍 Detectar multiplexores</button>
+                            <button class="btn-secondary" onclick="ptlBloquesAnadir()">➕ Añadir slave</button>
+                            <button class="btn-primary" onclick="ptlBloquesGuardar()">💾 Guardar y aplicar</button>
+                            <button class="btn-secondary" onclick="ptlBloquesQuitar()">↩ Sin bloques (lo de siempre)</button>
+                        </div>
+                        <div id="ptl-bloques-msg" style="font-size:0.88em;color:#94a3b8;"></div>
+                        <div id="ptl-bloques"></div>
+                        <div id="ptl-bloques-cambios"></div>
+                    </div>
+
+                    <!-- Logica de los micro-interruptores (NC/NA) -->
                     <div class="card">
                         <h2>⚙️ Lógica de los micro-interruptores</h2>
                         <p class="instruccion">
                             De fábrica la placa espera micros <strong>normalmente cerrados</strong>: la gaveta
                             puesta cierra el contacto a masa y el canal lee 0. Si los micros de este puesto son
                             del tipo contrario, marca "invertida".<br>
-                            Un canal <strong>sin micro cableado</strong> queda flotando en alto por el pull-up del
-                            MCP23017, así que la placa lo ve como "gaveta fuera" para siempre y puede disparar la
-                            alarma de gaveta robada. Apunta aquí esos canales (por ejemplo <code>3,5,9-16</code>)
-                            y la placa dejará de mirarlos hasta que los cablees.<br>
+                            Las entradas <strong>sin micro cableado</strong> se deshabilitan arriba, en los
+                            bloques de entradas.<br>
                             Se guarda por placa y llega a ella al instante (o en su próximo sondeo, unos segundos).
-                            Dejarlo vacío y sin invertir es el comportamiento de siempre.
+                            Sin invertir es el comportamiento de siempre.
                         </p>
                         <div class="fila-acciones">
                             <label style="display:flex;gap:6px;align-items:center;font-size:0.9em;color:#cbd5e1;">
@@ -625,8 +650,6 @@
                                     style="width:auto;margin:0;">
                                 Lógica invertida (micros normalmente abiertos)
                             </label>
-                            <input class="campo-fila" type="text" id="ptl-micros-ignorar" placeholder="Canales sin cablear: 3,5,9-16"
-                                style="width:auto;flex:0 1 260px;">
                             <input class="campo-fila" type="text" id="ptl-micros-invertidos" placeholder="Canales con lógica invertida: 11,12"
                                 style="width:auto;flex:0 1 260px;">
                             <button class="btn-primary" onclick="ptlGuardarMicrosConfig()">💾 Guardar y aplicar</button>
@@ -1147,6 +1170,7 @@
 
     <!-- ── Pick-to-light: modo prueba de cableado ── -->
     <script src="{{ url_for('static', filename='js/admin-ptl.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/admin-ptl-bloques.js') }}"></script>
 <script src="{{ url_for('static', filename='js/mangueras-propuestas.js') }}"></script>
 <script src="{{ url_for('static', filename='js/engastado-propuestas.js') }}"></script>
 </body>

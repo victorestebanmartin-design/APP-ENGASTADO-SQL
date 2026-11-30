@@ -288,7 +288,7 @@ def test_lector_tras_nat_puede_sondear_su_orden(app, client, admin_client, con_p
     orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
     assert orden == {'success': True, 'apagar': False, 'led': 7, 'terminal': '640204',
                      'validas': [7], 'herramientas': [], 'rfid_modo': None, 'prisa': False,
-                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': []},
+                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': [], 'bloques': []},
                      'leds_por_gaveta': 1,
                      'esperando_devolucion': False, 'parpadeo': False, 'herramienta': None,
                      'brillo': {'objetivo': 70, 'en_uso': 90, 'error': 110}}
@@ -299,7 +299,7 @@ def test_lector_tras_nat_puede_sondear_su_orden(app, client, admin_client, con_p
     # operario que se va (ver test_terminar_un_terminal_mantiene_la_placa_a_punto).
     assert orden == {'success': True, 'apagar': True, 'led': None, 'terminal': '',
                      'validas': [], 'herramientas': [], 'rfid_modo': None, 'prisa': True,
-                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': []},
+                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': [], 'bloques': []},
                      'leds_por_gaveta': 1,
                      'esperando_devolucion': False, 'parpadeo': False, 'herramienta': None,
                      'brillo': {'objetivo': 70, 'en_uso': 90, 'error': 110}}
@@ -499,7 +499,7 @@ def test_pythonanywhere_puede_probar_un_led_por_sondeo(app, client, admin_client
     orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
     assert orden == {'success': True, 'apagar': False, 'led': 5, 'terminal': '',
                      'validas': [], 'herramientas': [], 'rfid_modo': None, 'prisa': False,
-                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': []},
+                     'micros': {'invertir': False, 'ignorar': [], 'invertidos': [], 'bloques': []},
                      'leds_por_gaveta': 1,
                      'esperando_devolucion': False, 'parpadeo': False, 'herramienta': None,
                      'brillo': {'objetivo': 70, 'en_uso': 90, 'error': 110}}
@@ -524,10 +524,10 @@ def test_guardar_logica_de_micros_llega_a_la_placa_y_al_sondeo(app, client, admi
     datos = respuesta.get_json()
     assert datos['success'] is True and datos['aplicado'] is True
     assert datos['ignorar'] == [3, 5]      # ordenado, sin repetidos ni basura
-    assert con_placa[-1][1] == {'micros_config': {'invertir': True, 'ignorar': [3, 5], 'invertidos': []}}
+    assert con_placa[-1][1] == {'micros_config': {'invertir': True, 'ignorar': [3, 5], 'invertidos': [], 'bloques': []}}
 
     orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
-    assert orden['micros'] == {'invertir': True, 'ignorar': [3, 5], 'invertidos': []}
+    assert orden['micros'] == {'invertir': True, 'ignorar': [3, 5], 'invertidos': [], 'bloques': []}
 
 
 def test_guardar_logica_de_micros_sin_placa_no_es_un_error(app, client, admin_client, sin_placa):
@@ -552,7 +552,7 @@ def test_volver_a_la_logica_de_micros_de_siempre(app, client, admin_client, con_
                      json={'device_id': device_id, 'invertir': False, 'ignorar': []})
 
     orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
-    assert orden['micros'] == {'invertir': False, 'ignorar': [], 'invertidos': []}
+    assert orden['micros'] == {'invertir': False, 'ignorar': [], 'invertidos': [], 'bloques': []}
 
 
 def test_asignar_herramienta_invierte_el_canal_solo(app, client, admin_client, con_placa):
@@ -566,7 +566,7 @@ def test_asignar_herramienta_invierte_el_canal_solo(app, client, admin_client, c
                                        'terminal': 'Pelacables 3', 'etiqueta_gaveta': 'A-12',
                                        'tipo': 'herramienta'})
     assert respuesta.get_json()['success'] is True
-    assert con_placa[-1][1] == {'micros_config': {'invertir': False, 'ignorar': [], 'invertidos': [7]}}
+    assert con_placa[-1][1] == {'micros_config': {'invertir': False, 'ignorar': [], 'invertidos': [7], 'bloques': []}}
 
     orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
     assert orden['micros']['invertidos'] == [7]
@@ -2097,3 +2097,208 @@ def test_rfid_aparte_no_afecta_a_la_gaveta_de_un_terminal(app, client, admin_cli
                     json={'puesto_id': 'puesto_001', 'terminal': '640204', 'rfid_aparte': True}).get_json()
     assert d['rfid'] is True
     assert client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json().get('rfid_modo')
+
+
+# ── Bloques de entradas (un bloque por multiplexor) ──────────────────────────
+
+def _registrar_lector_con_expansores(app, gavetas=32, expansores=2):
+    """Lector con dos multiplexores y firmware que ya entiende de bloques."""
+    device_id = _registrar_lector(app, gavetas=gavetas)
+    ruta = os.path.join(app.config['DATA_DIR'], 'esp32_rfid_devices.json')
+    with open(ruta, encoding='utf-8') as f:
+        devs = json.load(f)
+    devs[device_id]['expansores'] = expansores
+    devs[device_id]['fw'] = pick_to_light.FW_BLOQUES
+    with open(ruta, 'w', encoding='utf-8') as f:
+        json.dump(devs, f)
+    return device_id
+
+
+def _asignar(admin_client, canal):
+    respuesta = _asignar_canal(admin_client, 'puesto_001', canal, '640204', 'G-%d' % canal)
+    assert respuesta.get_json()['success'] is True, respuesta.get_json()
+
+
+def _guardar_bloques(admin_client, device_id, bloques, confirmar=False):
+    return admin_client.put('/api/pick-to-light/bloques/config',
+                            json={'device_id': device_id, 'bloques': bloques,
+                                  'confirmar': confirmar})
+
+
+def test_sanear_bloques_quita_repetidas_fuera_de_rango_y_bloques_vacios_del_final():
+    assert pick_to_light._sanear_bloques([[3, 3, 17, 'x', 1], [], []]) == [[3, 1]]
+    assert pick_to_light._sanear_bloques([[], [2]]) == [[], [2]]
+    assert pick_to_light._sanear_bloques('nada') == []
+    assert len(pick_to_light._sanear_bloques([[1]] * 12)) == pick_to_light.BLOQUES_MAX
+
+
+def test_bloques_llegan_a_la_placa_y_al_sondeo_y_cuentan_las_gavetas(app, client, admin_client, con_placa):
+    """Las entradas deshabilitadas no tienen LED: el total es la suma de los bloques."""
+    device_id = _registrar_lector_con_expansores(app)
+
+    respuesta = _guardar_bloques(admin_client, device_id, [[3, 1, 2], [5]])
+    datos = respuesta.get_json()
+    assert respuesta.status_code == 200 and datos['success'] is True
+    assert datos['total'] == 4
+    assert con_placa[-1][1]['micros_config']['bloques'] == [[3, 1, 2], [5]]
+
+    orden = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()
+    assert orden['micros']['bloques'] == [[3, 1, 2], [5]]
+
+    mapa = admin_client.get('/api/pick-to-light/mapa?device_id=' + device_id).get_json()
+    assert mapa['total_gavetas'] == 4
+
+
+def test_sin_bloques_se_propone_como_lee_ahora_con_los_ignorados_sin_sensor(app, admin_client, con_placa):
+    """Los canales sin cablear pasan a LED sin sensor (0): no se renumera nada."""
+    device_id = _registrar_lector_con_expansores(app)
+    admin_client.put('/api/pick-to-light/micros/config',
+                     json={'device_id': device_id, 'invertir': False, 'ignorar': [3, 20],
+                           'invertidos': []})
+
+    datos = admin_client.get('/api/pick-to-light/bloques/config?device_id=' + device_id).get_json()
+    assert datos['configurado'] is False
+    assert datos['fw_soporta'] is True
+    assert datos['bloques'] == [[0 if e == 3 else e for e in range(1, 17)],
+                                [0 if e == 4 else e for e in range(1, 17)]]
+
+
+def test_con_bloques_ignorar_se_vacia_y_la_logica_de_micros_no_los_pisa(app, client, admin_client, con_placa):
+    """Los canales sin cablear pasan a ser entradas deshabilitadas, y guardar
+    luego NC/NA desde su tarjeta no puede borrar los bloques."""
+    device_id = _registrar_lector_con_expansores(app)
+    admin_client.put('/api/pick-to-light/micros/config',
+                     json={'device_id': device_id, 'invertir': False, 'ignorar': [3],
+                           'invertidos': []})
+    _guardar_bloques(admin_client, device_id, [[1, 2]])
+
+    admin_client.put('/api/pick-to-light/micros/config',
+                     json={'device_id': device_id, 'invertir': True, 'ignorar': [],
+                           'invertidos': []})
+
+    micros = client.get('/api/esp32/rfid/gaveta/orden?device_id=' + device_id).get_json()['micros']
+    assert micros == {'invertir': True, 'ignorar': [], 'invertidos': [], 'bloques': [[1, 2]]}
+
+
+def test_un_terminal_que_cambia_de_bloque_pide_confirmacion_y_no_se_mueve(app, admin_client, con_placa):
+    """El LED 17 era el primero del slave 1; con el master a 12 LEDs pasa a
+    ser el quinto. No se guarda nada sin confirmar, ni se toca la asignacion."""
+    device_id = _registrar_lector_con_expansores(app)
+    _asignar(admin_client, 17)
+    nuevos = [list(range(1, 13)), list(range(1, 17))]
+
+    respuesta = _guardar_bloques(admin_client, device_id, nuevos)
+    datos = respuesta.get_json()
+    assert respuesta.status_code == 409
+    assert datos['requiere_confirmacion'] is True
+    assert [(c['led'], c['terminal'], c['antes'], c['despues']) for c in datos['cambios']] == [
+        (17, '640204', 'slave1 nº1 (entrada 1)', 'slave1 nº5 (entrada 5)')]
+    assert admin_client.get('/api/pick-to-light/micros/config?device_id=' + device_id
+                            ).get_json()['bloques'] == []
+
+    assert _guardar_bloques(admin_client, device_id, nuevos, confirmar=True).status_code == 200
+    mapa = admin_client.get('/api/pick-to-light/mapa?device_id=' + device_id).get_json()
+    assert [c['canal'] for c in mapa['canales'] if c['terminal'] == '640204'] == [17]
+
+
+def test_un_terminal_que_se_queda_sin_led_tambien_se_avisa(app, admin_client, con_placa):
+    device_id = _registrar_lector_con_expansores(app)
+    _asignar(admin_client, 20)
+
+    datos = _guardar_bloques(admin_client, device_id, [list(range(1, 17))]).get_json()
+    assert [(c['led'], c['desaparece']) for c in datos['cambios']] == [(20, True)]
+
+
+def test_reordenar_entradas_dentro_del_bloque_no_pide_confirmacion(app, admin_client, con_placa):
+    """Cambiar que entrada lee un LED es justo lo que se esta arreglando: la luz no se mueve."""
+    device_id = _registrar_lector_con_expansores(app)
+    _asignar(admin_client, 2)
+
+    respuesta = _guardar_bloques(admin_client, device_id,
+                                 [[2, 1] + list(range(3, 17)), list(range(1, 17))])
+    assert respuesta.status_code == 200
+    assert respuesta.get_json()['cambios'] == []
+
+
+def test_no_se_asigna_un_canal_que_los_bloques_no_tienen(app, admin_client, con_placa):
+    device_id = _registrar_lector_con_expansores(app)
+    _guardar_bloques(admin_client, device_id, [[1, 2]])
+
+    respuesta = _asignar_canal(admin_client, 'puesto_001', 3, '640204')
+    assert respuesta.get_json()['success'] is False
+    assert 'solo tiene 2' in respuesta.get_json()['message']
+
+
+def test_leer_entradas_en_crudo_para_aprender(app, admin_client, monkeypatch):
+    device_id = _registrar_lector_con_expansores(app)
+    enviados = []
+
+    def _falso(ip, payload, timeout=None):
+        enviados.append(payload)
+        return True, '', {'ok': True, 'entradas': [{'dir': 32, 'bits': 5}], 'pixel': 4}
+
+    monkeypatch.setattr(pick_to_light, '_enviar_a_placa_con_datos', _falso)
+    datos = admin_client.post('/api/pick-to-light/test/entradas',
+                              json={'device_id': device_id, 'pixel': 4}).get_json()
+    assert enviados[-1]['test_entradas'] is True and enviados[-1]['pixel'] == 4
+    assert datos['entradas'] == [{'dir': 32, 'bits': 5}]
+
+    respuesta = admin_client.post('/api/pick-to-light/test/entradas',
+                                  json={'device_id': device_id, 'pixel': 999})
+    assert respuesta.status_code == 400
+
+
+def test_invertidos_siguen_a_su_entrada_al_cambiar_los_bloques():
+    """La polaridad es del micro: si su entrada pasa a otro LED, la marca va detrás."""
+    antes = pick_to_light._posiciones_leds([], 32)
+    despues = pick_to_light._posiciones_leds([[1, 2, 3, 4], [16, 1]], 0)
+    # LED 20 = slave1 entrada 4 (ya no existe); LED 32 = slave1 entrada 16 -> LED 5
+    # LED 2 = master entrada 2 -> LED 2; LED 99 no existia: se queda.
+    assert pick_to_light._invertidos_reubicar([2, 20, 32, 99], antes, despues, None, False) == [2, 5, 99]
+
+
+def test_logica_aprendida_marca_o_desmarca_contando_con_invertir_general():
+    pos = pick_to_light._posiciones_leds([[5, 1], [2]], 0)
+    logica = [{'bloque': 0, 'entrada': 1, 'dentro': 1},    # LED 2 lee 1 dentro: invertido
+              {'bloque': 1, 'entrada': 2, 'dentro': 0},    # LED 3 normal: se desmarca
+              {'bloque': 0, 'entrada': 9, 'dentro': 1},    # entrada sin LED: no cuenta
+              {'bloque': 'x'}, 'basura']
+    assert pick_to_light._invertidos_reubicar([3], pos, pos, logica, False) == [2]
+    # Con la placa entera invertida (NA), leer 0 dentro es lo raro.
+    assert pick_to_light._invertidos_reubicar([], pos, pos, logica, True) == [3]
+
+
+def test_guardar_bloques_con_logica_del_modo_aprender(app, admin_client, con_placa):
+    device_id = _registrar_lector_con_expansores(app)
+    respuesta = admin_client.put('/api/pick-to-light/bloques/config', json={
+        'device_id': device_id, 'bloques': [[4, 2], [1]],
+        'logica': [{'bloque': 0, 'entrada': 2, 'dentro': 1},
+                   {'bloque': 1, 'entrada': 1, 'dentro': 0}]})
+    datos = respuesta.get_json()
+    assert respuesta.status_code == 200, datos
+    assert datos['invertidos'] == [2]
+    assert con_placa[-1][1]['micros_config']['invertidos'] == [2]
+
+    # Encoger el master mueve el slave: su LED invertido se va con su entrada.
+    _guardar_bloques(admin_client, device_id, [[4, 2], [7, 1]])
+    datos = _guardar_bloques(admin_client, device_id, [[2], [7, 1]]).get_json()
+    assert datos['invertidos'] == [1]
+
+
+def test_led_sin_sensor_conserva_la_numeracion_y_no_avisa(app, admin_client, con_placa):
+    """Quitar el sensor de un LED (0) no mueve a los demas: ni total ni aviso."""
+    device_id = _registrar_lector_con_expansores(app)
+    assert _guardar_bloques(admin_client, device_id, [list(range(1, 13)), [1, 2]]).status_code == 200
+    _asignar(admin_client, 13)
+
+    con_hueco = [[1, 2, 3, 0] + list(range(5, 13)), [1, 2]]
+    datos = _guardar_bloques(admin_client, device_id, con_hueco).get_json()
+    assert datos['success'] is True and datos['total'] == 14
+    assert datos['bloques'] == con_hueco
+    assert con_placa[-1][1]['micros_config']['bloques'] == con_hueco
+
+
+def test_sanear_bloques_admite_varios_leds_sin_sensor():
+    assert pick_to_light._sanear_bloques([[0, 2, 0, 2, 17]]) == [[0, 2, 0]]
+    assert pick_to_light._sanear_bloques([[0] * 20]) == [[0] * 16]
+    assert pick_to_light._describir_posicion((1, 3, 0)) == 'slave1 nº3 (sin sensor)'

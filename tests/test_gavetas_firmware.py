@@ -265,6 +265,8 @@ class PlacaConTira:
         obj.invertir = False
         obj.ignorar = set()
         obj.invertidos = set()
+        obj.bloques = None
+        obj._mapa = None
         obj.fuera = set()
         obj._ultima_lectura_ms = 0
         obj._cambio_pendiente = {}
@@ -337,6 +339,8 @@ def placa_con_tira(gavetas):
     obj.invertir = False
     obj.ignorar = set()
     obj.invertidos = set()
+    obj.bloques = None
+    obj._mapa = None
     obj.fuera = set()
     obj._ultima_lectura_ms = 0
     obj._cambio_pendiente = {}
@@ -1295,3 +1299,156 @@ def test_sin_nada_pendiente_no_hay_pitidito(gavetas, placa_con_tira, monkeypatch
     obj.esperando_devolucion = True
     gavetas.Gavetas._atender_aviso_devolucion(obj, 20_000)
     assert lanzados == []
+
+
+# ── Bloques de entradas (un bloque por multiplexor) ──────────────────────────
+
+class ExpansorBloque:
+    """MCP23017 simulado con su direccion I2C, que es lo que fija el bloque."""
+    def __init__(self, direccion, bits=0):
+        self.direccion = direccion
+        self.bits = bits
+
+    def leer(self):
+        return self.bits
+
+
+class NeoPixelFalso(TiraFalsa):
+    """El NeoPixel de MicroPython: se crea con (pin, n)."""
+    creadas = []
+
+    def __init__(self, pin, n):
+        super().__init__(n)
+        NeoPixelFalso.creadas.append(n)
+
+
+def _placa_bloques(gavetas, monkeypatch, expansores, avisos=None):
+    monkeypatch.setattr(gavetas.Gavetas, '_abrir_servidor', lambda self: None)
+    monkeypatch.setattr(gavetas.Gavetas, '_avisar',
+                        lambda self, *a: (avisos if avisos is not None else []).append(a))
+    monkeypatch.setattr(gavetas, 'neopixel',
+                        types.SimpleNamespace(NeoPixel=NeoPixelFalso))
+    NeoPixelFalso.creadas = []
+    n = 16 * len(expansores)
+    return gavetas.Gavetas(expansores, NeoPixelFalso(None, n), None, 'test', led_pin=object())
+
+
+def _bit(entrada):
+    return 1 << (entrada - 1)
+
+
+def test_bloques_leen_cada_led_de_su_entrada_y_descuentan_las_deshabilitadas(gavetas, monkeypatch):
+    master = ExpansorBloque(0x20)
+    slave1 = ExpansorBloque(0x21)
+    avisos = []
+    placa = _placa_bloques(gavetas, monkeypatch, [master, slave1], avisos)
+
+    assert placa.configurar_micros({'bloques': [[3, 1], [16]]})
+    assert placa.n_gavetas == 3
+    # La tira se acorta a los LEDs que hay, y Admin se entera del total nuevo.
+    assert len(placa.tira) == 3
+    assert avisos[-1][2] == 'config'
+
+    master.bits = _bit(3)
+    assert placa._leer_micros() == {1}
+    master.bits = _bit(1)
+    assert placa._leer_micros() == {2}
+    # La entrada 2 esta deshabilitada: aunque flote en alto, no es ninguna gaveta.
+    master.bits = _bit(2)
+    assert placa._leer_micros() == set()
+    master.bits = 0
+    slave1.bits = _bit(16)
+    assert placa._leer_micros() == {3}
+    assert placa.estado()['bloques'] == [[3, 1], [16]]
+
+
+def test_el_bloque_lo_fija_la_direccion_no_el_orden_de_deteccion(gavetas, monkeypatch):
+    """Si el slave 1 no esta, el slave 2 no le quita el sitio: sus LEDs siguen
+    siendo los mismos y los del slave 1 salen como fallo de lectura."""
+    master = ExpansorBloque(0x20)
+    slave2 = ExpansorBloque(0x22, bits=_bit(5))
+    placa = _placa_bloques(gavetas, monkeypatch, [master, slave2])
+
+    placa.configurar_micros({'bloques': [[1, 2], [1, 2], [5]]})
+
+    assert placa.n_gavetas == 5
+    assert placa._leer_micros() == {5}
+    assert placa.canales_error == {3, 4}
+
+
+def test_sin_bloques_lee_como_siempre(gavetas, monkeypatch):
+    """Un servidor viejo no manda 'bloques': 16 por expansor y entrada n = LED n."""
+    master = ExpansorBloque(0x20)
+    slave1 = ExpansorBloque(0x21, bits=_bit(2))
+    placa = _placa_bloques(gavetas, monkeypatch, [master, slave1])
+
+    placa.configurar_micros({'bloques': [[1]]})
+    assert placa.n_gavetas == 1
+    assert placa.configurar_micros({'invertir': False, 'ignorar': [], 'invertidos': []})
+    assert placa.n_gavetas == 32
+    assert len(placa.tira) == 32
+    assert placa._leer_micros() == {18}
+
+
+def test_reordenar_sin_cambiar_el_total_no_recrea_la_tira(gavetas, monkeypatch):
+    placa = _placa_bloques(gavetas, monkeypatch, [ExpansorBloque(0x20)])
+    placa.configurar_micros({'bloques': [[1, 2, 3]]})
+    creadas = list(NeoPixelFalso.creadas)
+
+    assert placa.configurar_micros({'bloques': [[3, 2, 1]]})
+    assert NeoPixelFalso.creadas == creadas
+    assert not placa.configurar_micros({'bloques': [[3, 2, 1]]})
+
+
+def test_aprender_enciende_un_led_mas_alla_del_total_y_da_las_entradas_en_crudo(gavetas, monkeypatch):
+    """El bloque que se aprende aun no tiene sus LEDs contados: la tira se
+    alarga para poder encenderlo, y las entradas van sin mapa ni polaridad."""
+    master = ExpansorBloque(0x20, bits=_bit(7))
+    slave1 = ExpansorBloque(0x21, bits=0)
+    placa = _placa_bloques(gavetas, monkeypatch, [master, slave1])
+    placa.configurar_micros({'invertir': True, 'bloques': [[1, 2]]})
+
+    respuesta = placa.ejecutar_test({'test_entradas': True, 'pixel': 4, 'color': [0, 120, 0]})
+
+    assert respuesta['ok'] is True
+    assert respuesta['entradas'] == [{'dir': 0x20, 'bits': _bit(7)}, {'dir': 0x21, 'bits': 0}]
+    assert placa._en_prueba
+    assert len(placa.tira) >= 4
+    assert placa.tira[3] == (0, 120, 0)
+    assert all(placa.tira[i] == (0, 0, 0) for i in range(len(placa.tira)) if i != 3)
+
+    # Al acabar se apaga la tira entera, tambien lo que pasa del total.
+    placa.ejecutar_test({'test_fin': True})
+    assert all(placa.tira[i] == (0, 0, 0) for i in range(len(placa.tira)))
+
+
+def test_aprender_solo_relee_sin_tocar_las_luces(gavetas, monkeypatch):
+    master = ExpansorBloque(0x20)
+    placa = _placa_bloques(gavetas, monkeypatch, [master])
+    placa.ejecutar_test({'test_entradas': True, 'pixel': 2})
+    escrituras = placa.tira.escrituras
+
+    master.bits = _bit(9)
+    respuesta = placa.ejecutar_test({'test_entradas': True})
+
+    assert respuesta['entradas'] == [{'dir': 0x20, 'bits': _bit(9)}]
+    assert placa.tira.escrituras == escrituras
+
+
+def test_led_sin_sensor_existe_pero_no_se_lee_y_no_mueve_a_los_demas(gavetas, monkeypatch):
+    """Entrada 0 = LED sin sensor: sigue en la tira y con su numero, sin leerse."""
+    master = ExpansorBloque(0x20)
+    slave1 = ExpansorBloque(0x21)
+    placa = _placa_bloques(gavetas, monkeypatch, [master, slave1])
+
+    assert placa.configurar_micros({'bloques': [[1, 2, 0, 4], [0, 1]]})
+    assert placa.n_gavetas == 6
+    assert len(placa.tira) == 6
+
+    master.bits = 0xFFFF       # todo "fuera": los LEDs 3 y 5 no tienen sensor
+    slave1.bits = 0xFFFF
+    assert placa._leer_micros() == {1, 2, 4, 6}
+    assert placa.canales_error == set()
+    # Un servidor que mande basura no se carga los ceros ni pasa de 16.
+    assert gavetas._bloques_de([[0, 0, 3, 3, 99]]) == [[0, 0, 3]]
+    assert gavetas._bloques_de([[0] * 20]) == [[0] * 16]

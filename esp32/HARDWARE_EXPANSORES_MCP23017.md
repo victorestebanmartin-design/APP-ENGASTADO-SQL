@@ -12,6 +12,29 @@ El firmware del Lector de Puesto (`esp32/micropython/lib/gavetas.py` y `mcp23017
 - **Hasta 8 expansores en el mismo bus** (`0x20` a `0x27`), lo que permite un control total de hasta **128 gavetas** por puesto.
 - La numeración de las gavetas en el sistema es consecutiva según la dirección I2C configurada físicamente en cada placa.
 
+### Bloques de entradas: master y slaves
+
+Desde el firmware `2026-11-27a`, cada expansor es un **bloque** que se configura
+en **Admin → Pick-to-Light → Bloques de entradas**. El bloque lo fija la
+dirección: `0x20` = **MASTER**, `0x21` = **SLAVE 1**, `0x22` = **SLAVE 2**… Por
+eso las direcciones van seguidas. Si un slave se desconecta, sus gavetas salen
+como fallo de lectura y los LEDs de los bloques siguientes no cambian de número.
+
+- **Qué entrada lee cada LED.** Los LEDs van siempre en orden por la tira, pero
+  los micros pueden ir a cualquier entrada (GPA0…GPB7). Se elige a mano o con
+  **🎓 Aprender orden**: Admin enciende cada LED, se saca su gaveta y la placa
+  apunta qué entrada ha cambiado.
+- **Entradas deshabilitadas.** Una entrada sin usar se deshabilita: no se lee y
+  su LED **no existe**. El primer LED del bloque siguiente va justo detrás del
+  último de este. Con un master de 12 entradas, el slave 1 empieza en el LED 13.
+- **LED sin sensor.** Si un micro falla o no se pone, su LED se marca «sin
+  sensor»: el LED sigue existiendo y **ningún otro cambia de número**, pero esa
+  gaveta no se lee (ni fuera, ni puesta, ni alarma). El número de LEDs del
+  bloque solo cambia si se cambia a propósito.
+- **Sin bloques configurados** se lee como antes: 16 gavetas por expansor y
+  entrada n = LED n. Los canales «sin cablear» de antes se convierten en
+  LEDs sin sensor la primera vez que se guardan los bloques (no se renumera nada).
+
 ### Fallos de lectura durante el trabajo
 
 Desde el firmware `2026-10-16a`, un expansor que no responde conserva el último

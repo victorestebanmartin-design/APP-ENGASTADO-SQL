@@ -53,6 +53,19 @@
         return await _ptlEsperarPlaca(d);
     }
 
+    // Lo que necesita el editor de bloques (admin-ptl-bloques.js), que va en
+    // su propio fichero: el mismo camino de pruebas, con su espera por
+    // sondeo cuando la placa no se alcanza directamente.
+    window._ptl = {
+        post: function (ruta, payload) { return _ptlPost(ruta, payload); },
+        payload: function (extra) { return _ptlPayload(extra); },
+        log: function (msg) { _ptlLog(msg); },
+        mensaje: function (id, msg, ok) { _ptlMensaje(id, msg, ok); },
+        lector: function () { return _ptlLectorId; },
+        corrEnMarcha: function () { return !!_ptlCorr; },
+        recargarMapa: function () { if (_ptlLectorId) ptlCargarMapa(); }
+    };
+
     async function _ptlEsperarPlaca(d) {
         // La placa sondea cada 750 ms: normalmente contesta en 1-2 s.
         var device = d.device_id || _ptlLectorId;
@@ -185,6 +198,7 @@
             ptlCargarLedsConfig();
             _ptlMensaje('ptl-brillo-cfg-msg', '', null);
             ptlCargarBrilloConfig();
+            if (window.ptlBloquesCargar) ptlBloquesCargar();
             if (_ptlLectorId) ptlCargarMapa();
         }
     });
@@ -325,19 +339,24 @@
         return Array.from(new Set(fuera)).sort(function (x, y) { return x - y; });
     }
 
+    // Los canales sin cablear ('ignorar') ya no se teclean aqui: ahora son
+    // entradas deshabilitadas del editor de bloques. Se conserva lo que
+    // tuviera la placa para no borrarlo al guardar el resto de la logica.
+    var _ptlMicrosIgnorar = [];
+
     window.ptlCargarMicrosConfig = async function () {
         var chk = document.getElementById('ptl-micros-invertir');
-        var txt = document.getElementById('ptl-micros-ignorar');
         var txtInv = document.getElementById('ptl-micros-invertidos');
-        if (!chk || !txt || !txtInv) return;
-        if (!_ptlLectorId) { chk.checked = false; txt.value = ''; txtInv.value = ''; return; }
+        if (!chk || !txtInv) return;
+        _ptlMicrosIgnorar = [];
+        if (!_ptlLectorId) { chk.checked = false; txtInv.value = ''; return; }
         try {
             var resp = await fetch('/api/pick-to-light/micros/config?device_id=' +
                 encodeURIComponent(_ptlLectorId));
             var d = await resp.json();
             if (!d.success) { _ptlMensaje('ptl-micros-cfg-msg', d.message || 'Error', false); return; }
             chk.checked = !!d.invertir;
-            txt.value = (d.ignorar || []).join(',');
+            _ptlMicrosIgnorar = d.ignorar || [];
             txtInv.value = (d.invertidos || []).join(',');
             _ptlMensaje('ptl-micros-cfg-msg', (d.invertir || (d.ignorar || []).length || (d.invertidos || []).length)
                 ? 'Esta placa tiene una lógica de micros personalizada.'
@@ -373,19 +392,16 @@
     window.ptlGuardarMicrosConfig = async function () {
         if (!_ptlLectorId) { alert('Selecciona primero un lector.'); return; }
         var invertir = document.getElementById('ptl-micros-invertir').checked;
-        var ignorar = _ptlParsearCanales(document.getElementById('ptl-micros-ignorar').value);
         var invertidos = _ptlParsearCanales(document.getElementById('ptl-micros-invertidos').value);
-        document.getElementById('ptl-micros-ignorar').value = ignorar.join(',');
         document.getElementById('ptl-micros-invertidos').value = invertidos.join(',');
-        await _ptlEnviarMicrosConfig(invertir, ignorar, invertidos);
+        await _ptlEnviarMicrosConfig(invertir, _ptlMicrosIgnorar, invertidos);
     };
 
     window.ptlResetMicrosConfig = async function () {
         if (!_ptlLectorId) { alert('Selecciona primero un lector.'); return; }
         document.getElementById('ptl-micros-invertir').checked = false;
-        document.getElementById('ptl-micros-ignorar').value = '';
         document.getElementById('ptl-micros-invertidos').value = '';
-        await _ptlEnviarMicrosConfig(false, [], []);
+        await _ptlEnviarMicrosConfig(false, _ptlMicrosIgnorar, []);
     };
 
     // ── LEDs físicos por gaveta ────────────────────────────────────────
@@ -1546,6 +1562,8 @@
             _ptlCorr = null;
             _ptlCorrRender();
         }
+        // Lo mismo con el modo aprender; el test/fin ya va justo debajo.
+        if (window.ptlAprenderCancelar) ptlAprenderCancelar(true);
         try {
             await _ptlPost('/api/pick-to-light/test/fin', _ptlPayload({}));
             _ptlLedActual = null;
@@ -1589,6 +1607,8 @@
                 // colgada sondeando en segundo plano al salir de la seccion.
                 ptlCanalCerrar();
             }
+            // Igual que la comprobacion guiada: aprender deja un LED encendido.
+            if (window.ptlAprenderCancelar) ptlAprenderCancelar();
         }
     });
 
@@ -1634,6 +1654,7 @@
             if (info) info.textContent = 'Lector seleccionado: ' + dev.id;
             ptlCargarMicrosConfig();
             ptlCargarLedsConfig();
+            if (window.ptlBloquesCargar) ptlBloquesCargar();
             await ptlCargarMapa();
             if (gav.led) ptlAbrirCanal(gav.led);
         } catch (e) {

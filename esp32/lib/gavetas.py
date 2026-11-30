@@ -116,6 +116,47 @@ TEST_TIMEOUT_MS = 5 * 60 * 1000
 LEDS_POR_GAVETA_DEFECTO = 1
 LEDS_POR_GAVETA_MAX = 16
 
+# Bloques de entradas: un bloque por multiplexor MCP23017, como mucho 16 LEDs
+# cada uno. El bloque lo fija la DIRECCION I2C (puentes A0-A2), no el orden en
+# que contesten: 0x20 es el master, 0x21 el slave 1, 0x22 el slave 2... Asi un
+# slave que se desconecta sale como "sin respuesta" y no corre la numeracion
+# de los que van detras.
+#
+# Cada bloque es la lista de entradas (1..16, GPA0..GPB7) en el orden de sus
+# LEDs: [3, 1, 2] = el primer LED del bloque lee la entrada 3, el segundo la
+# 1 y el tercero la 2. Las entradas que no salen en la lista estan
+# deshabilitadas y NO tienen LED: los LEDs van seguidos en la tira, asi que el
+# primer LED del slave 1 es el siguiente al ultimo del master.
+#
+# Entrada 0 = LED SIN SENSOR: el LED existe y conserva su numero (los demas no
+# se mueven), pero no se lee nada para el, como un canal de 'ignorar'. Es lo
+# que se pone cuando un micro falla: se deja de usar sin renumerar el armario.
+#
+# Sin bloques (None) la placa lee como siempre: 16 gavetas por expansor
+# detectado, entrada n = LED n. Toda la logica de mas abajo habla en numero
+# de gaveta (= LED); la traduccion a expansor y entrada esta solo en
+# _entradas() y _leer_micros().
+DIRECCION_MASTER = 0x20
+BLOQUES_MAX = 8
+
+
+def _bloques_de(crudo):
+    """Lista de bloques saneada, o None si no viene ninguno (lectura de siempre)."""
+    if not isinstance(crudo, (list, tuple)) or not crudo:
+        return None
+    bloques = []
+    for bloque in crudo[:BLOQUES_MAX]:
+        entradas = []
+        for valor in (bloque if isinstance(bloque, (list, tuple)) else ()):
+            try:
+                entrada = int(valor)
+            except (TypeError, ValueError):
+                continue
+            if entrada == 0 or (1 <= entrada <= mcp23017.CANALES and entrada not in entradas):
+                entradas.append(entrada)   # 0 = LED sin sensor, puede repetirse
+        bloques.append(entradas[:mcp23017.CANALES])
+    return bloques
+
 
 class Gavetas:
     def __init__(self, expansores, tira, buzzer, device_id, led_pin=None):
@@ -123,6 +164,8 @@ class Gavetas:
         self.tira = tira
         self.buzzer = buzzer
         self.device_id = device_id
+        self.bloques = None         # sin bloques: 16 por expansor, en orden
+        self._mapa = None           # (gaveta, expansor, bit) con bloques
         self.n_gavetas = mcp23017.CANALES * len(expansores)
         # Objeto Pin de la tira, guardado para poder recrear el NeoPixel con
         # otra longitud cuando cambia leds_por_gaveta (ver configurar_leds).
@@ -228,34 +271,113 @@ class Gavetas:
         """
         fuera = set()
         errores = set()
-        for indice, exp in enumerate(self.expansores):
-            base = indice * mcp23017.CANALES
-            try:
-                bits = exp.leer()
-            except Exception as e:
-                # Un expansor que no contesta no puede tumbar a los demas ni
-                # inventarse que le han sacado las 16 gavetas de golpe.
-                print("Gavetas: expansor 0x%02X no responde:" % exp.direccion, e)
-                errores.update(range(base + 1, base + mcp23017.CANALES + 1))
+        lecturas = {}   # id(expansor) -> bits, o None si no contesto
+        for gaveta, exp, bit in self._entradas():
+            if gaveta in self.ignorar or bit is None:
+                continue    # canal sin cablear o LED sin sensor: no se mira
+            if exp is None:
+                # Bloque configurado cuyo multiplexor no esta en el bus: sus
+                # gavetas no se pueden leer, pero conservan su numero.
+                errores.add(gaveta)
                 continue
-            if self.invertir:
-                bits = ~bits & 0xFFFF
-            for canal in range(mcp23017.CANALES):
-                gaveta = base + canal + 1
-                if gaveta in self.ignorar:
-                    continue
-                abierto = bool(bits & (1 << canal))    # 1 = contacto abierto
-                if gaveta in self.invertidos:
-                    abierto = not abierto
-                if abierto:
-                    fuera.add(gaveta)
-        if self.ignorar:
-            errores = set(g for g in errores if g not in self.ignorar)
+            clave = id(exp)
+            if clave not in lecturas:
+                try:
+                    bits = exp.leer()
+                    if self.invertir:
+                        bits = ~bits & 0xFFFF
+                except Exception as e:
+                    # Un expansor que no contesta no puede tumbar a los demas
+                    # ni inventarse que le han sacado las gavetas de golpe.
+                    print("Gavetas: expansor 0x%02X no responde:" % exp.direccion, e)
+                    bits = None
+                lecturas[clave] = bits
+            bits = lecturas[clave]
+            if bits is None:
+                errores.add(gaveta)
+                continue
+            abierto = bool(bits & (1 << bit))    # 1 = contacto abierto
+            if gaveta in self.invertidos:
+                abierto = not abierto
+            if abierto:
+                fuera.add(gaveta)
         self.canales_error = errores
         # Sin lectura no hay movimiento confirmado: conserva la ultima foto
         # de esos canales, pero sigue exponiendo el fallo a Admin.
         fuera.update(self.fuera & errores)
         return fuera
+
+    def _entradas(self):
+        """(gaveta, expansor, bit) de cada gaveta de la placa, en orden.
+
+        Sin bloques se calcula al vuelo, como se leyo siempre: expansor a
+        expansor en el orden detectado, bit n = gaveta n. Con bloques es el
+        mapa ya montado (ver _construir_mapa); expansor None = multiplexor
+        configurado que no esta en el bus.
+        """
+        if self._mapa is not None:
+            return self._mapa
+        entradas = []
+        for indice, exp in enumerate(self.expansores):
+            base = indice * mcp23017.CANALES
+            for bit in range(mcp23017.CANALES):
+                entradas.append((base + bit + 1, exp, bit))
+        return entradas
+
+    def _construir_mapa(self, bloques):
+        """Mapa gaveta -> (expansor, bit) a partir de los bloques del servidor."""
+        por_direccion = {}
+        for exp in self.expansores:
+            por_direccion[exp.direccion] = exp
+        mapa = []
+        for indice, entradas in enumerate(bloques):
+            exp = por_direccion.get(DIRECCION_MASTER + indice)
+            for entrada in entradas:
+                # 0 = LED sin sensor: cuenta para la tira, no se lee.
+                mapa.append((len(mapa) + 1, exp, entrada - 1 if entrada else None))
+        return mapa
+
+    def _aplicar_bloques(self, bloques):
+        """Cambia el mapa de entradas y, si cambia el total, la longitud de la tira.
+
+        No reacomoda nada de la logica: el objetivo, la herramienta y las
+        validas son numeros de LED y la tira no se ha movido. Solo se apaga
+        lo que haya quedado fuera del total nuevo.
+        """
+        self.bloques = bloques
+        self._mapa = self._construir_mapa(bloques) if bloques is not None else None
+        total = len(self._mapa) if self._mapa is not None else (
+            mcp23017.CANALES * len(self.expansores))
+        if total == self.n_gavetas:
+            return False
+        self.n_gavetas = total
+        self._recrear_tira()
+        if self.objetivo is not None and self.objetivo > total:
+            self.apagar()
+        if self.herr is not None and self.herr > total:
+            self.herr = None
+            self.herr_modo = None
+            self.herr_devuelta = False
+        return True
+
+    def _recrear_tira(self):
+        """Tira con la longitud que piden n_gavetas y leds_por_gaveta.
+
+        Antes de soltar la tira vieja la apaga entera: si la nueva es mas
+        corta, los pixels del final se quedarian encendidos para siempre.
+        """
+        if self.tira is None or self._led_pin is None or neopixel is None:
+            return False
+        try:
+            nueva = neopixel.NeoPixel(
+                self._led_pin, max(1, self.n_gavetas * self.leds_por_gaveta))
+        except Exception as e:
+            print("Gavetas: no se pudo recrear la tira:", e)
+            return False
+        self._apagar_tira()
+        self.tira = nueva
+        self._repintar()
+        return True
 
     def configurar_micros(self, cfg):
         """Aplica la configuracion de lectura de micros que manda el servidor.
@@ -282,19 +404,24 @@ class Gavetas:
                     invertidos.add(int(crudo))
                 except (TypeError, ValueError):
                     continue
+            # Un servidor viejo no manda 'bloques': lectura de siempre.
+            bloques = _bloques_de(cfg.get("bloques"))
         except Exception as e:
             print("Gavetas: configuracion de micros no valida:", e)
             return False
 
         if (invertir == self.invertir and ignorar == self.ignorar
-                and invertidos == self.invertidos):
+                and invertidos == self.invertidos and bloques == self.bloques):
             return False
 
         self.invertir = invertir
         self.ignorar = ignorar
         self.invertidos = invertidos
-        print("Gavetas: micros invertir=%s ignorar=%s invertidos=%s" % (
-            invertir, sorted(ignorar), sorted(invertidos)))
+        total_cambiado = False
+        if bloques != self.bloques:
+            total_cambiado = self._aplicar_bloques(bloques)
+        print("Gavetas: micros invertir=%s ignorar=%s invertidos=%s bloques=%s (%d gavetas)" % (
+            invertir, sorted(ignorar), sorted(invertidos), bloques, self.n_gavetas))
 
         # Rebase: foto nueva y a empezar de cero con los cambios pendientes.
         self._cambio_pendiente = {}
@@ -306,6 +433,10 @@ class Gavetas:
                 self._pintar(gaveta, COLOR_APAGADO)
         if not self.equivocadas:
             self._parar_zumbido()
+        if total_cambiado:
+            # Admin -> Lectores RFID cuenta las gavetas con lo que dice la
+            # placa: sin este aviso seguiria viendo el total de antes.
+            self._avisar(0, False, "config")
         return True
 
     def configurar_herramientas(self, cfg):
@@ -507,11 +638,33 @@ class Gavetas:
         self.tira.write()
 
     def _apagar_tira(self):
+        # La tira entera, no n_gavetas * leds_por_gaveta: el modo aprender
+        # puede haberla alargado (ver _alargar_tira) y lo de mas alla del
+        # total se quedaria encendido.
         if self.tira is None:
             return
-        for i in range(self.n_gavetas * self.leds_por_gaveta):
+        for i in range(len(self.tira)):
             self.tira[i] = COLOR_APAGADO
         self.tira.write()
+
+    def _alargar_tira(self, gavetas):
+        """Tira de al menos 'gavetas' huecos, para el modo aprender.
+
+        Al aprender un bloque nuevo, los LEDs que se van a configurar aun no
+        cuentan en n_gavetas. Una tira mas larga que la fisica no hace dano:
+        los datos de mas se pierden al final del cable.
+        """
+        necesarios = gavetas * self.leds_por_gaveta
+        if self.tira is not None and len(self.tira) >= necesarios:
+            return True
+        if self.tira is None or self._led_pin is None or neopixel is None:
+            return False
+        try:
+            self.tira = neopixel.NeoPixel(self._led_pin, necesarios)
+        except Exception as e:
+            print("Gavetas: no se pudo alargar la tira:", e)
+            return False
+        return True
 
     def _repintar(self):
         """Vuelve a pintar el estado actual tras recrear la tira (configurar_leds).
@@ -656,6 +809,8 @@ class Gavetas:
             "ignorar": sorted(self.ignorar),
             "invertidos": sorted(self.invertidos),
             "leds_por_gaveta": self.leds_por_gaveta,
+            "bloques": self.bloques,
+            "direcciones": [exp.direccion for exp in self.expansores],
             "brillo": self.brillo,
             "http": self._servidor is not None,
         }
@@ -752,7 +907,7 @@ class Gavetas:
                 return {"ok": False,
                         "error": "LED %d fuera de rango (1-%d)" % (test_led, self.n_gavetas),
                         "estado": self.estado()}
-            for i in range(self.n_gavetas * self.leds_por_gaveta):
+            for i in range(len(self.tira)):
                 self.tira[i] = COLOR_APAGADO
             for i in self._indices(test_led):
                 self.tira[i] = color
@@ -764,7 +919,7 @@ class Gavetas:
             color = _color(datos.get("color"), (60, 60, 60))
             self._iniciar_prueba()
             if self.tira:
-                for i in range(self.n_gavetas * self.leds_por_gaveta):
+                for i in range(len(self.tira)):
                     self.tira[i] = color
                 self.tira.write()
             return {"ok": True, "gavetas": self.n_gavetas, "color": list(color),
@@ -784,12 +939,59 @@ class Gavetas:
                     "ignorados": sorted(self.ignorar), "invertir": self.invertir,
                     "total": self.n_gavetas, "estado": self.estado()}
 
+        if datos.get("test_entradas"):
+            return self._test_entradas(datos)
+
         if datos.get("test_fin"):
             self._finalizar_prueba()
             self.apagar()
             return {"ok": True, "estado": self.estado()}
 
         return None
+
+    def _test_entradas(self, datos):
+        """Modo aprender: entradas en crudo de cada multiplexor y, si se pide,
+        un LED encendido por su posicion en la tira.
+
+        Admin enciende el LED, el operario saca su gaveta y Admin mira que
+        entrada ha cambiado. Por eso las entradas van SIN mapa ni ignorados
+        ni polaridad: lo que se esta averiguando es justo el mapa. 'pixel'
+        va por posicion en la tira y no por gaveta configurada, porque el
+        bloque que se aprende todavia no tiene sus LEDs contados.
+        """
+        pixel = datos.get("pixel")
+        if pixel is None:
+            if self._en_prueba:
+                self._prueba_desde_ms = time.ticks_ms()
+        else:
+            try:
+                pixel = int(pixel)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "pixel no es un numero"}
+            self._iniciar_prueba()
+            maximo = BLOQUES_MAX * mcp23017.CANALES
+            if not 1 <= pixel <= maximo:
+                return {"ok": False, "error": "LED %d fuera de rango (1-%d)" % (pixel, maximo)}
+            if self.tira is None:
+                return {"ok": False, "error": "Sin tira LED"}
+            if not self._alargar_tira(pixel):
+                return {"ok": False, "error": "La tira no llega al LED %d" % pixel}
+            color = _color(datos.get("color"), (180, 180, 180))
+            for i in range(len(self.tira)):
+                self.tira[i] = COLOR_APAGADO
+            base = (pixel - 1) * self.leds_por_gaveta
+            for i in range(base, base + self.leds_por_gaveta):
+                self.tira[i] = color
+            self.tira.write()
+
+        entradas = []
+        for exp in self.expansores:
+            try:
+                bits = exp.leer()
+            except Exception:
+                bits = None
+            entradas.append({"dir": exp.direccion, "bits": bits})
+        return {"ok": True, "entradas": entradas, "pixel": pixel}
 
     def _atender_zumbador(self, ahora):
         # El aviso corto de confirmacion manda sobre el zumbido de error: si
@@ -1188,7 +1390,8 @@ class Gavetas:
         self._atender_timeout_prueba(ahora)
 
 
-_CLAVES_ORDEN = ("apagar", "led", "test_led", "test_todos", "test_micros", "test_fin")
+_CLAVES_ORDEN = ("apagar", "led", "test_led", "test_todos", "test_micros",
+                 "test_entradas", "test_fin")
 
 
 def _trae_orden(datos):

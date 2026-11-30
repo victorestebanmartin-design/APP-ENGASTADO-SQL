@@ -6,6 +6,13 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.46.0 - 2026-11-30
+- Pick-to-light: cada multiplexor es un bloque de hasta 16 gavetas (MASTER, SLAVE 1, SLAVE 2…) que se configura en Admin → Pick-to-Light → Bloques de entradas
+- Pick-to-light: se puede elegir qué entrada lee cada LED, aunque los micros no estén cableados en orden
+- Pick-to-light: nuevo asistente «Aprender orden»: pregunta cuántos LEDs tiene el bloque, enciende cada LED, detecta qué gaveta se mueve (pidiendo repetirlo para asegurar), pregunta si está dentro o fuera y lo graba
+- Pick-to-light: un LED con el micro roto se puede dejar «sin sensor» sin que cambie el número de ninguna otra gaveta
+- Pick-to-light: si un cambio de bloques mueve una gaveta que ya tiene terminal asignado, se avisa antes de guardar
+
 ## 1.45.0 - 2026-11-20
 - Pick-to-light: la etiqueta RFID que se pasa en el canal de una herramienta se guarda también en su máquina si esta aún no tenía, así el report sabe qué máquina hizo cada carro. Las que ya estaban puestas solo en el canal se copian solas al actualizar
 

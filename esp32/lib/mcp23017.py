@@ -49,9 +49,10 @@ class MCP23017:
 def detectar(i2c):
     """Lista de MCP23017 presentes en el bus, ordenados por direccion.
 
-    El orden ES la numeracion de gavetas: el primero lleva las gavetas 1-16, el
-    segundo las 17-32, etc. Por eso se ordena por direccion y no por el orden en
-    que conteste el escaneo.
+    Sin bloques configurados, el orden ES la numeracion de gavetas: el primero
+    lleva las gavetas 1-16, el segundo las 17-32, etc. Por eso se ordena por
+    direccion y no por el orden en que conteste el escaneo. Con bloques (ver
+    gavetas.py) cada expansor va por su direccion: 0x20 master, 0x21 slave 1...
     """
     encontrados = []
     try:

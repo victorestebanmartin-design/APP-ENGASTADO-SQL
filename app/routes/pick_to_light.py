@@ -193,7 +193,7 @@ def _puesto_de_la_placa(device_id):
 # siempre, asi que quitar la configuracion es volver atras del todo.
 
 MICROS_CANAL_MAX = 128       # mismo tope que /test/led
-MICROS_DEFECTO = {'invertir': False, 'ignorar': [], 'invertidos': []}
+MICROS_DEFECTO = {'invertir': False, 'ignorar': [], 'invertidos': [], 'bloques': []}
 
 
 def _sanear_lista_canales(crudo):
@@ -214,7 +214,8 @@ def _micros_cfg_normalizar(crudo):
     crudo = crudo if isinstance(crudo, dict) else {}
     return {'invertir': bool(crudo.get('invertir')),
             'ignorar': _sanear_lista_canales(crudo.get('ignorar')),
-            'invertidos': _sanear_lista_canales(crudo.get('invertidos'))}
+            'invertidos': _sanear_lista_canales(crudo.get('invertidos')),
+            'bloques': _sanear_bloques(crudo.get('bloques'))}
 
 
 def _micros_cfg_device(device_id):
@@ -224,6 +225,176 @@ def _micros_cfg_device(device_id):
     from app.routes.sistema import _rfid_load_devices
     dev = (_rfid_load_devices() or {}).get(device_id) or {}
     return _micros_cfg_normalizar(dev.get('ptl_micros'))
+
+
+# ==================== BLOQUES DE ENTRADAS (multiplexores) ====================
+#
+# Un bloque por MCP23017, de como mucho 16 LEDs. El bloque lo fija la
+# direccion I2C: 0x20 = master, 0x21 = slave 1... (ver esp32/lib/gavetas.py).
+# Cada bloque es la lista de entradas (1..16) en el orden de sus LEDs; las
+# entradas que no salen estan deshabilitadas y no tienen LED, asi que los LEDs
+# del bloque siguiente empiezan justo despues.
+#
+# Viaja DENTRO de la configuracion de micros ('bloques'), que ya va en cada
+# sondeo y en cada empuje: una placa que se reinicia lo recupera sola. Lista
+# vacia = sin bloques, la lectura de siempre (16 por expansor, en orden).
+#
+# Los terminales se asignan a numero de LED, que es la posicion en la tira:
+# cambiar los bloques no mueve ninguna asignacion. Lo que si puede pasar es
+# que un LED asignado cambie de bloque o de puesto dentro del bloque, o deje
+# de existir; eso se avisa antes de guardar (ver _bloques_cambios).
+
+BLOQUES_MAX = 8
+ENTRADAS_POR_BLOQUE = 16
+# Primera version del firmware que entiende 'bloques'. Una placa mas vieja
+# lo ignora y sigue leyendo 16 por expansor: Admin lo avisa.
+FW_BLOQUES = '2026-11-27a'
+
+
+def _sanear_bloques(crudo):
+    """[[entradas del master], [slave 1], ...] con entradas 1..16 sin repetir.
+
+    Conserva el orden de cada bloque (es el orden de los LEDs) y quita los
+    bloques vacios del final, que no aportan nada. Entrada 0 = LED sin sensor:
+    el LED existe y conserva su numero, pero no se lee (puede repetirse).
+    """
+    if not isinstance(crudo, (list, tuple)):
+        return []
+    bloques = []
+    for bloque in list(crudo)[:BLOQUES_MAX]:
+        entradas = []
+        for valor in (bloque if isinstance(bloque, (list, tuple)) else []):
+            try:
+                entrada = int(valor)
+            except (TypeError, ValueError):
+                continue
+            if entrada == 0 or (1 <= entrada <= ENTRADAS_POR_BLOQUE and entrada not in entradas):
+                entradas.append(entrada)
+        bloques.append(entradas[:ENTRADAS_POR_BLOQUE])
+    while bloques and not bloques[-1]:
+        bloques.pop()
+    return bloques
+
+
+def _nombre_bloque(indice):
+    return 'master' if indice == 0 else 'slave%d' % indice
+
+
+def _posiciones_leds(bloques, total_sin_bloques):
+    """{led: (bloque, puesto en el bloque, entrada)} segun esa configuracion.
+
+    Sin bloques es la lectura de siempre: 16 por expansor, entrada n = LED n.
+    """
+    posiciones = {}
+    if not bloques:
+        for led in range(1, total_sin_bloques + 1):
+            dentro = (led - 1) % ENTRADAS_POR_BLOQUE + 1
+            posiciones[led] = ((led - 1) // ENTRADAS_POR_BLOQUE, dentro, dentro)
+        return posiciones
+    led = 0
+    for indice, entradas in enumerate(bloques):
+        for puesto, entrada in enumerate(entradas, start=1):
+            led += 1
+            posiciones[led] = (indice, puesto, entrada)
+    return posiciones
+
+
+def _total_gavetas(dev):
+    """Gavetas de una placa: las de sus bloques, o las que ella dice tener."""
+    bloques = _micros_cfg_normalizar((dev or {}).get('ptl_micros'))['bloques']
+    if bloques:
+        return sum(len(b) for b in bloques)
+    return int((dev or {}).get('gavetas') or 0)
+
+
+def _bloques_propuesta(dev, micros):
+    """Bloques para empezar a editar una placa que aun no los tiene.
+
+    Es como lee hoy: 16 entradas en orden por expansor. Los canales de
+    'ignorar' (sin cablear) pasan a LED sin sensor (0): no se renumera nada.
+    """
+    total = int((dev or {}).get('gavetas') or 0)
+    n_bloques = max(1, int((dev or {}).get('expansores') or 0),
+                    (total + ENTRADAS_POR_BLOQUE - 1) // ENTRADAS_POR_BLOQUE)
+    ignorar = set(micros['ignorar'])
+    return [[0 if indice * ENTRADAS_POR_BLOQUE + entrada in ignorar else entrada
+             for entrada in range(1, ENTRADAS_POR_BLOQUE + 1)]
+            for indice in range(min(n_bloques, BLOQUES_MAX))]
+
+
+def _invertidos_reubicar(invertidos, antes, despues, logica, invertir):
+    """'invertidos' (por numero de LED) para la configuracion nueva de bloques.
+
+    La polaridad es del micro, o sea de la entrada fisica: si los bloques
+    mueven esa entrada a otro LED, la marca se va con ella; si la entrada se
+    deshabilita, se pierde. Un LED que no existia antes se deja como estaba.
+
+    'logica' es lo que se contesta en el modo aprender, por entrada:
+    [{bloque, entrada, dentro}], con 'dentro' = lo que lee esa entrada (0/1)
+    con la gaveta metida. Lo normal (sin invertir) es leer 0 dentro; el
+    'invertir' general de la placa da la vuelta a eso, y 'invertidos' corrige
+    solo los LEDs que no siguen la regla general.
+    """
+    por_entrada = {(b, e): led for led, (b, _p, e) in despues.items() if e}
+    nuevos = set()
+    for led in invertidos:
+        posicion = antes.get(led)
+        if posicion is None:
+            nuevos.add(led)
+            continue
+        if not posicion[2]:
+            continue    # LED sin sensor: no hay micro del que sea la marca
+        destino = por_entrada.get((posicion[0], posicion[2]))
+        if destino:
+            nuevos.add(destino)
+    for item in (logica if isinstance(logica, list) else []):
+        if not isinstance(item, dict):
+            continue
+        try:
+            clave = (int(item.get('bloque')), int(item.get('entrada')))
+            dentro = int(item.get('dentro'))
+        except (TypeError, ValueError):
+            continue
+        led = por_entrada.get(clave)
+        if not led or dentro not in (0, 1):
+            continue
+        if (dentro == 1) != bool(invertir):
+            nuevos.add(led)
+        else:
+            nuevos.discard(led)
+    return _sanear_lista_canales(sorted(nuevos))
+
+
+def _describir_posicion(posicion):
+    if not posicion:
+        return 'no existe'
+    indice, puesto, entrada = posicion
+    if not entrada:
+        return '%s nº%d (sin sensor)' % (_nombre_bloque(indice), puesto)
+    return '%s nº%d (entrada %d)' % (_nombre_bloque(indice), puesto, entrada)
+
+
+def _bloques_cambios(puesto_id, antes, despues):
+    """Terminales asignados cuyo LED cambia de bloque o de puesto, o desaparece.
+
+    Que solo cambie la entrada de un LED (reordenar dentro del bloque) no se
+    avisa: es justo lo que se esta arreglando, y la luz no se mueve.
+    """
+    if not puesto_id:
+        return []
+    cambios = []
+    for canal, info in sorted(_canales_del_puesto(puesto_id).items()):
+        viejo, nuevo = antes.get(canal), despues.get(canal)
+        if nuevo and viejo and viejo[:2] == nuevo[:2]:
+            continue
+        if not nuevo and not viejo:
+            continue    # ya no existia antes: no es cosa de este cambio
+        cambios.append({'led': canal, 'terminal': info.get('terminal') or '',
+                        'tipo': info.get('tipo') or 'terminal',
+                        'antes': _describir_posicion(viejo),
+                        'despues': _describir_posicion(nuevo),
+                        'desaparece': not nuevo})
+    return cambios
 
 
 # ==================== LEDs FISICOS POR GAVETA ====================
@@ -609,7 +780,7 @@ def asignar_canal(puesto_id, canal, terminal, etiqueta, tipo='terminal'):
     device_id, _ = _placa_del_puesto(puesto_id)
     if device_id:
         dev = (_rfid_load_devices() or {}).get(device_id) or {}
-        total = int(dev.get('gavetas') or 0)
+        total = _total_gavetas(dev)
         if total and canal > total:
             return False, 'El canal %d no existe: esta placa solo tiene %d' % (canal, total)
 
@@ -1883,7 +2054,7 @@ def api_ptl_micros_config_leer():
         cfg = _micros_cfg_device(device_id)
         return jsonify({'success': True, 'device_id': device_id,
                         'invertir': cfg['invertir'], 'ignorar': cfg['ignorar'],
-                        'invertidos': cfg['invertidos'],
+                        'invertidos': cfg['invertidos'], 'bloques': cfg['bloques'],
                         'canal_max': MICROS_CANAL_MAX})
     except Exception as e:
         return error_interno(e, 'Error al leer la configuración de micros')
@@ -1905,6 +2076,10 @@ def api_ptl_micros_config_guardar():
             return jsonify({'success': False, 'message': 'Lector no encontrado'}), 404
 
         cfg = _micros_cfg_normalizar(datos)
+        if 'bloques' not in datos:
+            # Los bloques tienen su propio editor (y su aviso de terminales
+            # que cambian de sitio): guardar la logica de micros no los toca.
+            cfg['bloques'] = _micros_cfg_device(device_id)['bloques']
 
         def _guardar(devs):
             devs.setdefault(device_id, {})['ptl_micros'] = cfg
@@ -1914,13 +2089,133 @@ def api_ptl_micros_config_guardar():
         aplicado, motivo = _enviar_a_placa(ip, {'micros_config': cfg})
         return jsonify({'success': True, 'device_id': device_id,
                         'invertir': cfg['invertir'], 'ignorar': cfg['ignorar'],
-                        'invertidos': cfg['invertidos'],
+                        'invertidos': cfg['invertidos'], 'bloques': cfg['bloques'],
                         'aplicado': aplicado,
                         'message': ('Aplicado en la placa.' if aplicado else
                                     'Guardado. La placa lo cogerá en su próximo '
                                     'sondeo (%s).' % motivo)})
     except Exception as e:
         return error_interno(e, 'Error al guardar la configuración de micros')
+
+
+@bp.route('/api/pick-to-light/bloques/config', methods=['GET'])
+@requiere_pin_admin
+def api_ptl_bloques_config_leer():
+    """Bloques de entradas de una placa, o una propuesta si aun no tiene."""
+    try:
+        from app.routes.sistema import _rfid_load_devices
+        device_id, _ = _resolver_placa_test(request.args)
+        if not device_id:
+            return jsonify({'success': False, 'message': 'Lector no encontrado'}), 404
+        dev = (_rfid_load_devices() or {}).get(device_id) or {}
+        cfg = _micros_cfg_normalizar(dev.get('ptl_micros'))
+        configurado = bool(cfg['bloques'])
+        fw = dev.get('fw') or ''
+        return jsonify({'success': True, 'device_id': device_id,
+                        'configurado': configurado,
+                        'bloques': cfg['bloques'] if configurado else _bloques_propuesta(dev, cfg),
+                        'ignorar': cfg['ignorar'],
+                        'expansores': int(dev.get('expansores') or 0),
+                        'gavetas_placa': int(dev.get('gavetas') or 0),
+                        'fw': fw, 'fw_bloques': FW_BLOQUES,
+                        'fw_soporta': bool(fw) and fw >= FW_BLOQUES,
+                        'bloques_max': BLOQUES_MAX})
+    except Exception as e:
+        return error_interno(e, 'Error al leer los bloques de entradas')
+
+
+@bp.route('/api/pick-to-light/bloques/config', methods=['PUT'])
+@requiere_pin_admin
+def api_ptl_bloques_config_guardar():
+    """Guarda los bloques de una placa y se los empuja si se puede.
+
+    Si algun terminal asignado cambia de bloque o de puesto, o se queda sin
+    LED, responde 409 con la lista y no guarda nada hasta que vuelva con
+    'confirmar'. Las asignaciones no se mueven solas: eso lo decide quien
+    conoce el armario. Con bloques, 'ignorar' se vacia: las entradas sin
+    cablear ahora son entradas deshabilitadas.
+    """
+    try:
+        from app.routes.sistema import _rfid_devices_actualizar, _rfid_load_devices
+        datos = request.get_json(silent=True) or {}
+        device_id, ip = _resolver_placa_test(datos)
+        if not device_id:
+            return jsonify({'success': False, 'message': 'Lector no encontrado'}), 404
+
+        crudo = datos.get('bloques')
+        if crudo is not None and not isinstance(crudo, list):
+            return jsonify({'success': False,
+                            'message': 'Los bloques tienen que ser una lista'}), 400
+        bloques = _sanear_bloques(crudo)
+
+        dev = (_rfid_load_devices() or {}).get(device_id) or {}
+        cfg = _micros_cfg_normalizar(dev.get('ptl_micros'))
+        antes = _posiciones_leds(cfg['bloques'], int(dev.get('gavetas') or 0))
+        # Sin bloques la placa vuelve a leer 16 por expansor detectado.
+        total_sin = (int(dev.get('expansores') or 0) * ENTRADAS_POR_BLOQUE
+                     or int(dev.get('gavetas') or 0))
+        despues = _posiciones_leds(bloques, total_sin)
+
+        cambios = _bloques_cambios(dev.get('puesto_id') or '', antes, despues)
+        if cambios and not datos.get('confirmar'):
+            return jsonify({'success': False, 'requiere_confirmacion': True,
+                            'cambios': cambios,
+                            'message': ('Hay %d gaveta(s) asignada(s) cuyo LED cambia de '
+                                        'bloque o de posición. Revísalas antes de guardar.'
+                                        % len(cambios))}), 409
+
+        cfg['invertidos'] = _invertidos_reubicar(cfg['invertidos'], antes, despues,
+                                                 datos.get('logica'), cfg['invertir'])
+        cfg['bloques'] = bloques
+        if bloques:
+            cfg['ignorar'] = []
+
+        def _guardar(devs):
+            devs.setdefault(device_id, {})['ptl_micros'] = cfg
+            return devs
+        _rfid_devices_actualizar(_guardar)
+
+        aplicado, motivo = _enviar_a_placa(ip, {'micros_config': cfg})
+        return jsonify({'success': True, 'device_id': device_id,
+                        'bloques': bloques, 'invertidos': cfg['invertidos'],
+                        'total': sum(len(b) for b in bloques) if bloques else total_sin,
+                        'cambios': cambios, 'aplicado': aplicado,
+                        'message': ('Aplicado en la placa.' if aplicado else
+                                    'Guardado. La placa lo cogerá en su próximo '
+                                    'sondeo (%s).' % motivo)})
+    except Exception as e:
+        return error_interno(e, 'Error al guardar los bloques de entradas')
+
+
+@bp.route('/api/pick-to-light/test/entradas', methods=['POST'])
+@requiere_pin_admin
+def api_ptl_test_entradas():
+    """Modo aprender: entradas en crudo de cada multiplexor.
+
+    Con 'pixel' enciende ese LED de la tira (por posicion, aunque el bloque
+    que se aprende aun no tenga sus LEDs contados) y devuelve la foto de
+    partida; sin el, solo relee para ver que entrada ha cambiado.
+    """
+    try:
+        datos = request.get_json(silent=True) or {}
+        device_id, ip = _resolver_placa_test(datos)
+        if not device_id:
+            return jsonify({'success': False, 'message': 'Lector no encontrado'}), 404
+        comando = {'test_entradas': True}
+        if datos.get('pixel') is not None:
+            try:
+                pixel = int(datos.get('pixel'))
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'message': 'LED no es un número'}), 400
+            if not 1 <= pixel <= BLOQUES_MAX * ENTRADAS_POR_BLOQUE:
+                return jsonify({'success': False,
+                                'message': 'LED fuera de rango (1-%d)'
+                                           % (BLOQUES_MAX * ENTRADAS_POR_BLOQUE)}), 400
+            comando['pixel'] = pixel
+            comando['color'] = datos.get('color') or [180, 180, 180]
+        return _test_enviar(device_id, ip, comando, extra=('entradas', 'pixel', 'ok', 'error'))
+    except Exception as e:
+        return error_interno(e, 'Error al leer las entradas')
 
 
 @bp.route('/api/pick-to-light/leds/config', methods=['GET'])
@@ -2068,7 +2363,7 @@ def api_pick_to_light_mapa():
             return jsonify({'success': False, 'message': 'Lector no encontrado'}), 404
 
         puesto_id = dev.get('puesto_id') or ''
-        total = int(dev.get('gavetas') or 0)
+        total = _total_gavetas(dev)
         asignados = _canales_del_puesto(puesto_id) if puesto_id else {}
         canales = [{'canal': canal,
                     'terminal': (asignados.get(canal) or {}).get('terminal'),
