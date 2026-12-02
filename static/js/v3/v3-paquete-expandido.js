@@ -98,7 +98,13 @@ async function mostrarPaqueteExpandido() {
             </div>` : '';
         const gruposEtiquetas2 = await cargarGruposEtiquetas();
         const archivoSerie = (paquete.sub_paquetes || [])[0]?.archivo_excel;
-        const padres = gruposEtiquetas2.filter(g => g.es_grupo_padre && g.elemento === grupoSerie);
+        // El padre se busca por cable + elemento, no solo por elemento: dos
+        // agrupaciones manuales pueden tener padre con el mismo elemento (F10)
+        // y cables distintos. Por elemento solo, el 641H002 del Zefiro cogia
+        // el #18 (640C10021A/F10) en vez de su #32 (640C10023/F10). Las series
+        // del Excel llevan 'GRUPO_SERIE' en los dos lados.
+        const padres = gruposEtiquetas2.filter(g => g.es_grupo_padre && g.elemento === grupoSerie
+            && g.cod_cable === paquete.cod_cable);
         const numPadre = (padres.find(g => g.archivo === archivoSerie || g.archivo_excel === archivoSerie) || padres[0])?.numero_etiqueta ?? '';
         // El sub-número tiene que ser el de la etiqueta impresa: la serie tiene
         // hijos que no llevan este terminal, así que contar los de pantalla

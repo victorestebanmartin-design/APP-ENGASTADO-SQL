@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.46.1 - 2026-12-02
+- Engastado: en los paquetes agrupados a mano, el número del paquete a coger ya es el suyo. Antes, si dos grupos tenían el mismo elemento (p. ej. F10), podía enseñar el número del otro
+
 ## 1.46.0 - 2026-11-30
 - Pick-to-light: cada multiplexor es un bloque de hasta 16 gavetas (MASTER, SLAVE 1, SLAVE 2…) que se configura en Admin → Pick-to-Light → Bloques de entradas
 - Pick-to-light: se puede elegir qué entrada lee cada LED, aunque los micros no estén cableados en orden
