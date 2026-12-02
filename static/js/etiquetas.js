@@ -72,7 +72,8 @@ async function guardarConfiguracionSeries() {
  */
 async function cargarListaArchivos() {
     try {
-        const response = await fetch('/api/list_files');
+        // Solo los Excel con código de corte: una ED sustituida por otra no sale.
+        const response = await fetch('/api/list_files?solo_asignados=1');
         const data = await response.json();
         
         if (data.success && data.files && data.files.length > 0) {

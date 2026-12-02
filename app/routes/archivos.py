@@ -40,7 +40,7 @@ from app.routes.base import (
     bp, db, error_interno, allowed_file, _ruta_upload_segura,
     _ahora_iso, _detectar_hoja, _es_error_nombre_bono_duplicado,
 )
-from app.routes.etiquetas import _regenerar_etiquetas_archivo
+from app.routes.etiquetas import regenerar_etiquetas_con_resumen, texto_resumen_etiquetas
 from app.mangueras_editor import transferir_preparacion_edicion
 from app.routes.engastado_propuestas import heredar_bloqueos
 
@@ -78,6 +78,36 @@ def _mensaje_engastado_heredado(resumen):
         mensaje += (f" {resumen['no_heredados']} no se encontraron en la ED nueva: "
                     "revisa Propuestas de engastado.")
     return mensaje
+
+
+def _heredar_etiquetas_edicion(archivo_anterior, archivo, filepath):
+    """Etiquetas de una ED nueva con lo hecho a mano en la anterior.
+
+    Solo si la anterior tenía etiquetas: hereda si agrupa series o no y sus
+    reagrupaciones manuales, y compara con ella. Si la ED nueva ya tenía
+    etiquetas propias, no se tocan (alguien ya trabajó sobre ellas).
+    """
+    with db.engine.begin() as conn:
+        tiene_anterior = conn.execute(text(
+            "SELECT COUNT(*) FROM etiquetas_elementos WHERE archivo_excel = :a"
+        ), {'a': archivo_anterior}).scalar()
+        tiene_nueva = conn.execute(text(
+            "SELECT COUNT(*) FROM etiquetas_elementos WHERE archivo_excel = :a"
+        ), {'a': archivo}).scalar()
+        if not tiene_anterior or tiene_nueva:
+            return None
+        series = conn.execute(text(
+            "SELECT series_activas FROM agrupacion_series_config WHERE archivo_excel = :a"
+        ), {'a': archivo_anterior}).fetchone()
+        if series is not None:
+            conn.execute(text(
+                "DELETE FROM agrupacion_series_config WHERE archivo_excel = :a"
+            ), {'a': archivo})
+            conn.execute(text(
+                "INSERT INTO agrupacion_series_config (archivo_excel, series_activas) "
+                "VALUES (:a, :s)"
+            ), {'a': archivo, 's': series[0]})
+    return regenerar_etiquetas_con_resumen(archivo, filepath, heredar_de=archivo_anterior)
 
 
 # ==================== CÓDIGOS DE CORTES ====================
@@ -208,6 +238,7 @@ def upload_file():
             # Regenerar etiquetas si este archivo ya tenía registros en la BD
             etiquetas_regeneradas = False
             etiquetas_total = 0
+            resumen_etiquetas = None
             try:
                 with db.engine.connect() as conn:
                     count = conn.execute(
@@ -215,11 +246,11 @@ def upload_file():
                         {'a': filename}
                     ).scalar()
                 if count and count > 0:
-                    total = _regenerar_etiquetas_archivo(filename, filepath)
+                    resumen_etiquetas = regenerar_etiquetas_con_resumen(filename, filepath)
                     etiquetas_regeneradas = True
-                    etiquetas_total = total
+                    etiquetas_total = resumen_etiquetas['total']
             except Exception as _e:
-                print(f"⚠️ No se pudieron regenerar etiquetas tras subida: {_e}")
+                print(f"No se pudieron regenerar etiquetas tras subida: {_e}")
 
             return jsonify({
                 'success': True,
@@ -230,6 +261,8 @@ def upload_file():
                 'edicion': edicion_extraida,
                 'etiquetas_regeneradas': etiquetas_regeneradas,
                 'etiquetas_total': etiquetas_total,
+                'etiquetas_resumen': resumen_etiquetas,
+                'etiquetas_texto': texto_resumen_etiquetas(resumen_etiquetas),
                 'validacion': validacion,
                 'preparacion_migrada': preparacion_migrada,
                 'engastado_heredado': engastado_heredado,
@@ -247,16 +280,27 @@ def upload_file():
 
 @bp.route('/api/list_files', methods=['GET'])
 def list_files():
-    """Listar archivos Excel en la carpeta de uploads"""
+    """Listar archivos Excel en la carpeta de uploads.
+
+    ?solo_asignados=1 deja solo los que tienen un código de corte: una ED que
+    otra ha sustituido se queda sin código, y en Etiquetas solo confundiría.
+    Admin pide la lista entera, porque ahí se asigna la ED recién subida.
+    """
     try:
         upload_folder = current_app.config['UPLOAD_FOLDER']
-        
+
         if not os.path.exists(upload_folder):
             return jsonify({'success': True, 'files': []})
-        
+
+        asignados = None
+        if request.args.get('solo_asignados') == '1':
+            with db.engine.connect() as conn:
+                asignados = {fila[0] for fila in conn.execute(text(
+                    "SELECT DISTINCT archivo_excel FROM codigos_cortes WHERE activo = 1"))}
+
         files = []
         for filename in os.listdir(upload_folder):
-            if allowed_file(filename):
+            if allowed_file(filename) and (asignados is None or filename in asignados):
                 filepath = os.path.join(upload_folder, filename)
                 file_size = os.path.getsize(filepath)
                 
@@ -323,6 +367,7 @@ def add_corte():
         preparacion_migrada = {'heredadas': 0, 'avisos': 0, 'ambiguas': 0}
         engastado_heredado = {'heredados': 0, 'no_heredados': 0}
         respaldo_preparacion = None
+        resumen_etiquetas = None
         archivo_anterior = existe.get('archivo_excel') if existe else None
         if (existe and forzar and archivo_anterior and archivo_anterior != archivo
                 and archivo_anterior.lower().endswith(('.xlsx', '.xlsm'))
@@ -341,6 +386,7 @@ def add_corte():
                     respaldo_preparacion = _guardar_excel_migrado(
                         filepath, contenido_final, contenido_nuevo)
                 registrar_engastado()
+                resumen_etiquetas = _heredar_etiquetas_edicion(archivo_anterior, archivo, filepath)
 
         # Agregar/sobreescribir código
         success = codigo_repo.agregar_codigo(
@@ -355,12 +401,16 @@ def add_corte():
                 mensaje += (f" Preparación heredada en {preparacion_migrada['heredadas']} mangueras; "
                             f"{preparacion_migrada['avisos']} con diferencias para revisar en Preparación de Mangueras.")
             mensaje += _mensaje_engastado_heredado(engastado_heredado)
+            texto_etiquetas = texto_resumen_etiquetas(resumen_etiquetas)
+            if texto_etiquetas:
+                mensaje += ' ' + texto_etiquetas
             return jsonify({
                 'success': True,
                 'message': mensaje,
                 'preparacion_migrada': preparacion_migrada,
                 'engastado_heredado': engastado_heredado,
                 'respaldo_preparacion': respaldo_preparacion,
+                'etiquetas_resumen': resumen_etiquetas,
             })
         else:
             return jsonify({

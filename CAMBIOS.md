@@ -6,6 +6,11 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.47.0 - 2026-12-02
+- Etiquetas: al subir una edición nueva del Excel se conservan las reagrupaciones hechas a mano y los números de etiqueta, si el cambio no los afecta
+- Etiquetas: al subir el Excel o asignarle el código, se avisa de qué ha cambiado (datos, etiquetas nuevas o quitadas) y de las que cambian de número y hay que reimprimir
+- Etiquetas: el generador solo enseña los Excel que tienen código de corte asignado; la edición sustituida ya no sale
+
 ## 1.46.1 - 2026-12-02
 - Engastado: en los paquetes agrupados a mano, el número del paquete a coger ya es el suyo. Antes, si dos grupos tenían el mismo elemento (p. ej. F10), podía enseñar el número del otro
 

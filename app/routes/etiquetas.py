@@ -896,6 +896,133 @@ def _regenerar_etiquetas_archivo(archivo: str, excel_path: str) -> int:
 
     Si algo falla, las etiquetas anteriores siguen intactas.
     """
+    return regenerar_etiquetas_con_resumen(archivo, excel_path)['total']
+
+
+def _clave_etiqueta(cod_cable, elemento, grupo_serie=None):
+    return (str(cod_cable or '').strip(), str(elemento or '').strip(),
+            str(grupo_serie or '').strip())
+
+
+def _terminales(texto):
+    return {t.strip().upper() for t in (texto or '').split(',') if t.strip()}
+
+
+def _foto_etiquetas(conn, archivo):
+    """Etiquetas guardadas de 'archivo' por clave, y sus reagrupaciones manuales.
+
+    Las reagrupaciones se describen por clave (cable, elemento), no por número:
+    el número es lo que cambia al regenerar, la clave es lo que sobrevive.
+    """
+    filas = conn.execute(text(
+        "SELECT numero_etiqueta, sub_numero, es_grupo_padre, COALESCE(es_padre_manual, 0), "
+        "grupo_serie, cod_cable, elemento, descripcion, seccion, longitud, de_terminal, "
+        "num_cables FROM etiquetas_elementos WHERE archivo_excel = :a "
+        "ORDER BY numero_etiqueta, sub_numero"
+    ), {'a': archivo}).fetchall()
+    por_clave = {}
+    manuales = {}
+    padres_manuales = {f[0] for f in filas if f[1] == 0 and f[3] == 1}
+    for f in filas:
+        numero, sub, _, _, serie, cable, elemento = f[:7]
+        clave = _clave_etiqueta(cable, elemento, serie)
+        por_clave[clave] = {
+            'numero': numero, 'sub': sub, 'descripcion': f[7], 'seccion': f[8],
+            'longitud': f[9], 'de_terminal': f[10], 'num_cables': f[11],
+        }
+        if numero in padres_manuales:
+            grupo = manuales.setdefault(numero, {'padre': None, 'hijos': []})
+            if sub == 0:
+                grupo['padre'] = clave
+            else:
+                grupo['hijos'].append(clave)
+    return por_clave, [g for _, g in sorted(manuales.items()) if g['padre'] and g['hijos']]
+
+
+def _aplicar_reagrupaciones(generadas, manuales):
+    """Rehace sobre las etiquetas recién calculadas las reagrupaciones manuales.
+
+    Solo si el padre y todos sus hijos siguen siendo etiquetas sueltas y
+    comparten terminal (lo mismo que exige reagrupar a mano). Si no, ese grupo
+    no se hereda y se cuenta, para que alguien lo revise: medio grupo sería
+    peor que ninguno. Al final numera sin huecos, como _compactar_numeracion.
+    """
+    sueltas = {
+        _clave_etiqueta(g['cod_cable'], g['elemento']): g for g in generadas
+        if g['sub_numero'] == 0 and not g['es_grupo_padre'] and not g['grupo_serie']
+    }
+    heredadas, no_heredadas = 0, []
+    for grupo in manuales:
+        padre = sueltas.get(grupo['padre'])
+        hijos = [sueltas.get(clave) for clave in grupo['hijos']]
+        valido = padre is not None and all(h is not None for h in hijos)
+        if valido:
+            t_padre = _terminales(padre['de_terminal'])
+            for hijo in hijos:
+                t_hijo = _terminales(hijo['de_terminal'])
+                if t_padre and t_hijo and not (t_padre & t_hijo):
+                    valido = False
+        if not valido:
+            no_heredadas.append(f'{grupo["padre"][0]} {grupo["padre"][1]}')
+            continue
+        padre['es_grupo_padre'] = 1
+        padre['es_padre_manual'] = 1
+        for sub, (clave, hijo) in enumerate(zip(grupo['hijos'], hijos), 1):
+            hijo['numero_etiqueta_original'] = hijo['numero_etiqueta']
+            hijo['numero_etiqueta'] = padre['numero_etiqueta']
+            hijo['sub_numero'] = sub
+            sueltas.pop(clave, None)
+        sueltas.pop(grupo['padre'], None)
+        heredadas += 1
+
+    nuevos = {viejo: nuevo for nuevo, viejo in enumerate(
+        sorted({g['numero_etiqueta'] for g in generadas}), 1)}
+    for g in generadas:
+        g['numero_etiqueta'] = nuevos[g['numero_etiqueta']]
+    return heredadas, no_heredadas
+
+
+def _comparar_etiquetas(anteriores, generadas):
+    """Qué cambia respecto a las etiquetas que había, por clave."""
+    nuevas_por_clave = {
+        _clave_etiqueta(g['cod_cable'], g['elemento'], g['grupo_serie']): g
+        for g in generadas if g['cod_cable'] != 'GRUPO_SERIE'
+    }
+    anteriores = {c: v for c, v in anteriores.items() if c[0] != 'GRUPO_SERIE'}
+
+    cambios = {'datos': [], 'nuevas': [], 'quitadas': [], 'renumeradas': []}
+    for clave, g in nuevas_por_clave.items():
+        nombre = f'{clave[0]} {clave[1]}'
+        antes = anteriores.get(clave)
+        if antes is None:
+            cambios['nuevas'].append(nombre)
+            continue
+        if (antes['numero'], antes['sub']) != (g['numero_etiqueta'], g['sub_numero']):
+            cambios['renumeradas'].append(nombre)
+        distintos = []
+        for campo in ('longitud', 'descripcion', 'seccion', 'de_terminal', 'num_cables'):
+            a, b = antes[campo], g[campo]
+            if campo == 'longitud':
+                iguales = abs(float(a or 0) - float(b or 0)) < 1e-9
+            else:
+                iguales = str(a if a is not None else '') == str(b if b is not None else '')
+            if not iguales:
+                distintos.append(campo)
+        if distintos:
+            cambios['datos'].append(f'{nombre} ({", ".join(distintos)})')
+    cambios['quitadas'] = [f'{c[0]} {c[1]}' for c in anteriores if c not in nuevas_por_clave]
+    return cambios
+
+
+def regenerar_etiquetas_con_resumen(archivo: str, excel_path: str, heredar_de: str = None) -> dict:
+    """Como _regenerar_etiquetas_archivo, pero conservando lo hecho a mano.
+
+    Compara con las etiquetas de 'heredar_de' (por defecto, las que ya tenía
+    'archivo'; en una ED nueva, las de la anterior), rehace sus reagrupaciones
+    manuales y devuelve qué ha cambiado:
+      {'total', 'reagrupaciones_heredadas', 'reagrupaciones_no_heredadas',
+       'cambios': {'datos', 'nuevas', 'quitadas', 'renumeradas'}}
+    """
     if not os.path.exists(excel_path):
         raise FileNotFoundError(f'Archivo no encontrado: {archivo}')
 
@@ -1022,16 +1149,20 @@ def _regenerar_etiquetas_archivo(archivo: str, excel_path: str) -> int:
 
     # 2. Sustituir: borrado e insercion en la MISMA transaccion. O queda el
     #    juego nuevo entero, o se queda el viejo; nunca la tabla a medias.
+    #    Lo hecho a mano se lee dentro de la misma transaccion, antes de borrar.
     query_ins = """
         INSERT INTO etiquetas_elementos
         (archivo_excel, codigo_corte, numero_etiqueta, sub_numero, es_grupo_padre,
          grupo_serie, cod_cable, elemento, descripcion, seccion, longitud,
-         de_terminal, num_cables, num_terminales)
+         de_terminal, num_cables, num_terminales, numero_etiqueta_original, es_padre_manual)
         VALUES (:archivo, :codigo_corte, :numero, :sub_numero, :es_grupo_padre,
                 :grupo_serie, :cod_cable, :elemento, :descripcion, :seccion, :longitud,
-                :de_terminal, :num_cables, :num_terminales)
+                :de_terminal, :num_cables, :num_terminales, :original, :manual)
     """
     with db.engine.connect() as conn:
+        anteriores, manuales = _foto_etiquetas(conn, heredar_de or archivo)
+        heredadas, no_heredadas = _aplicar_reagrupaciones(grupos_generados, manuales)
+        cambios = _comparar_etiquetas(anteriores, grupos_generados) if anteriores else None
         conn.execute(
             text("DELETE FROM etiquetas_elementos WHERE archivo_excel = :a"), {'a': archivo}
         )
@@ -1043,12 +1174,46 @@ def _regenerar_etiquetas_archivo(archivo: str, excel_path: str) -> int:
                 'cod_cable': g['cod_cable'], 'elemento': g['elemento'],
                 'descripcion': g['descripcion'], 'seccion': g['seccion'],
                 'longitud': g['longitud'], 'de_terminal': g['de_terminal'],
-                'num_cables': g['num_cables'], 'num_terminales': g['num_terminales']
+                'num_cables': g['num_cables'], 'num_terminales': g['num_terminales'],
+                'original': g.get('numero_etiqueta_original'),
+                'manual': g.get('es_padre_manual', 0),
             })
         conn.commit()
 
-    print(f"✅ {len(grupos_generados)} etiquetas regeneradas para {archivo}")
-    return len(grupos_generados)
+    print(f"{len(grupos_generados)} etiquetas regeneradas para {archivo} "
+          f"({heredadas} reagrupaciones manuales heredadas, {len(no_heredadas)} no)")
+    return {
+        'total': len(grupos_generados),
+        'reagrupaciones_heredadas': heredadas,
+        'reagrupaciones_no_heredadas': no_heredadas,
+        'cambios': cambios,
+    }
+
+
+def texto_resumen_etiquetas(resumen):
+    """Una frase para el mensaje de la subida; '' si no hay nada que contar."""
+    if not resumen:
+        return ''
+    partes = []
+    if resumen['reagrupaciones_heredadas']:
+        partes.append(f"{resumen['reagrupaciones_heredadas']} reagrupaciones manuales conservadas")
+    if resumen['reagrupaciones_no_heredadas']:
+        partes.append(f"{len(resumen['reagrupaciones_no_heredadas'])} reagrupaciones NO conservadas "
+                      f"({', '.join(resumen['reagrupaciones_no_heredadas'])}): rehazlas en Etiquetas")
+    cambios = resumen.get('cambios')
+    if cambios:
+        if cambios['datos']:
+            partes.append(f"{len(cambios['datos'])} etiquetas con datos cambiados")
+        if cambios['nuevas']:
+            partes.append(f"{len(cambios['nuevas'])} nuevas")
+        if cambios['quitadas']:
+            partes.append(f"{len(cambios['quitadas'])} quitadas")
+        if cambios['renumeradas']:
+            partes.append(f"{len(cambios['renumeradas'])} cambian de número: "
+                          "reimprime sus etiquetas")
+        elif not (cambios['nuevas'] or cambios['quitadas']):
+            partes.append('mismos números de etiqueta que antes')
+    return ('Etiquetas: ' + '; '.join(partes) + '.') if partes else ''
 
 
 @bp.route('/api/etiquetas/buscar_por_numero', methods=['POST'])

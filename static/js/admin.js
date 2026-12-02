@@ -333,6 +333,7 @@ async function subirArchivo(e) {
             let msg = 'Archivo subido: ' + data.filename;
             if (data.etiquetas_regeneradas) {
                 msg += ` — ${data.etiquetas_total} etiquetas regeneradas automáticamente`;
+                if (data.etiquetas_texto) msg += ` — ${data.etiquetas_texto}`;
             }
             const preparacion = data.preparacion_migrada || {};
             if (preparacion.heredadas || preparacion.avisos || preparacion.ambiguas) {

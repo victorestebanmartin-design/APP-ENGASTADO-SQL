@@ -130,9 +130,15 @@ solos (van al usuario con 400); lo demás es fallo del servidor y va a
   antes de volver a los suyos, para no chocar con los que aún están ocupados.
   Si tocas esa danza, mantén el paso intermedio.
 
-**La reagrupación manual se pierde al regenerar**: regenerar borra e inserta
-desde el Excel, y `es_padre_manual` no sobrevive. Es el comportamiento actual;
-si alguien pide preservarla, es trabajo nuevo, no un bug que estés arreglando.
+**La reagrupación manual se hereda al regenerar** (`regenerar_etiquetas_con_resumen`):
+antes de borrar se leen los grupos manuales por clave `(cod_cable, elemento)` —no
+por número— y se rehacen sobre las etiquetas nuevas. Solo si padre e hijos siguen
+siendo sueltas y comparten terminal; si no, ese grupo no se hace (nada de medio
+grupo) y sale en `reagrupaciones_no_heredadas`. Al asignar el código de corte a
+una ED nueva (`add_corte` con `forzar`), `_heredar_etiquetas_edicion` genera sus
+etiquetas copiando de la anterior la config de series y las reagrupaciones. El
+resumen (`cambios`: datos, nuevas, quitadas, renumeradas) es lo que le dice al
+admin si tiene que reimprimir: con solo longitudes cambiadas, `renumeradas` va vacío.
 
 ## Etiquetas: el lookup correcto es por archivo
 
