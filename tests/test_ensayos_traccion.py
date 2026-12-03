@@ -124,6 +124,38 @@ def test_justo_el_minimo_es_ok(planta, client, reloj):
     assert _ensayar(client, 155).get_json()['ensayo']['resultado'] == 'OK'
 
 
+def test_la_probeta_es_la_seccion_de_calidad_no_la_de_la_orden(planta, client, reloj):
+    # La probeta es un cable aparte (el ensayo lo rompe): su sección sale de
+    # las fuerzas mínimas configuradas, nunca de la «Sección» del Excel, que
+    # puede ser una manguera como '3X0,5+P'.
+    with db.engine.begin() as conn:
+        conn.execute(text("INSERT INTO ensayos_especificaciones (terminal_codigo, seccion, fuerza_min_n) "
+                          "VALUES ('T1', '0.5', 120)"))
+    d = client.get('/api/ensayos/estado?maquina_id=m1&terminal=T1&bono=CUALQUIERA').get_json()
+    assert [s['seccion'] for s in d['secciones']] == ['0.5']
+    assert d['secciones'][0]['fuerza_min_n'] == 120
+    # Sin probeta propia, la genérica
+    assert [s['seccion'] for s in _estado(client, 'T3')['secciones']] == ['1.5']
+
+
+def test_sin_probeta_configurada_avisa_y_deja_seguir(planta, client, reloj):
+    # Sin sección ni fuerza mínima no hay ensayo posible: bloquear dejaría al
+    # operario parado sin salida. Se avisa y se sigue, también en el servidor.
+    with db.engine.begin() as conn:
+        conn.execute(text("DELETE FROM ensayos_especificaciones"))
+    d = _estado(client, 'T1')
+    assert d['bloquea'] is False and d['estado'] == 'sin_probeta'
+    assert 'T1' in d['aviso'] and d['consejo']
+    r = client.get('/api/datos_trabajo_v3?archivo=x.xlsx&terminal=T1&maquina=m1&iniciar_sesion=1')
+    assert not (r.get_json() or {}).get('ensayo_requerido')
+
+
+def test_con_probeta_generica_sigue_bloqueando(planta, client, reloj):
+    # T4 no tiene fuerza propia pero hay genérica a 1,5: ensayo obligatorio.
+    d = _estado(client, 'T4')
+    assert d['bloquea'] is True and [s['seccion'] for s in d['secciones']] == ['1.5']
+
+
 def test_sin_fuerza_minima_no_deja_ensayar(planta, client, reloj):
     r = _ensayar(client, 300, seccion='2.5')
     assert r.status_code == 409

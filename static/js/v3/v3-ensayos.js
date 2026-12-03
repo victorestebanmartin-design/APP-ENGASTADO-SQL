@@ -39,6 +39,10 @@ async function asegurarEnsayoTraccion(terminal) {
         console.warn('[ENSAYO] Sin respuesta del servidor:', e);
         return true;
     }
+    if (est && est.success && est.aviso) {
+        // Sin probeta configurada no se bloquea: se avisa y se sigue.
+        mostrarMensaje(`⚠️ ${est.aviso}. ${est.consejo || ''}`, 'warning');
+    }
     if (!est || !est.success || !est.bloquea) return true;
 
     const overlay = document.createElement('div');
@@ -92,36 +96,43 @@ function _pintarFormulario(ctx) {
     const actual = secciones.find(s => s.seccion === ctx.seccion) || null;
     const minimo = actual ? actual.fuerza_min_n : null;
 
+    // La probeta es un cable aparte de la sección configurada en Calidad, no
+    // un cable de la orden: el ensayo lo destruye.
+    const sec = _escEnsayo(ctx.seccion);
     const selector = secciones.length > 1
-        ? `<div class="ensayo-secciones">${secciones.map(s => `
+        ? `<p class="ensayo-nota">Sección de la probeta:</p>
+           <div class="ensayo-secciones">${secciones.map(s => `
               <button type="button" class="ensayo-seccion ${s.seccion === ctx.seccion ? 'activa' : ''}"
                       data-seccion="${_escEnsayo(s.seccion)}">${_escEnsayo(s.seccion)} mm²</button>`).join('')}
-           </div>
-           <p class="ensayo-nota">Ensaya con la sección que vas a engastar primero.</p>`
+           </div>`
         : (secciones.length === 1
-            ? `<p class="ensayo-nota">Sección: <strong>${_escEnsayo(ctx.seccion)} mm²</strong></p>`
-            : `<label class="ensayo-label">Sección (mm²)
-                   <input type="text" id="ensayo-seccion-libre" inputmode="decimal"
-                          value="${_escEnsayo(ctx.seccion)}" placeholder="1,5"></label>`);
+            ? `<p class="ensayo-nota">Probeta: cable de <strong>${sec} mm²</strong></p>`
+            : '');
 
     const instrucciones = (actual && actual.instrucciones)
         ? `<div class="ensayo-instr">${_escEnsayo(actual.instrucciones).replace(/\n/g, '<br>')}</div>`
         : `<ol class="ensayo-instr">
-               <li>Engasta <strong>una probeta</strong> con esta matriz.</li>
+               <li>Coge un <strong>cable-probeta de ${sec || '?'} mm²</strong>
+                   (no uses un cable de la orden: el ensayo lo rompe).</li>
+               <li>Engástale el terminal con esta matriz.</li>
                <li>Colócala en el dinamómetro y tira hasta que rompa.</li>
                <li>Escribe la fuerza de rotura.</li>
            </ol>`;
 
-    const faltaMinimo = secciones.length > 0 && minimo === null;
+    const sinProbeta = secciones.length === 0;
+    const faltaMinimo = sinProbeta || minimo === null;
     ctx.card.innerHTML = `
         ${_cabeceraEnsayo(ctx, '', '🧪', 'Ensayo de tracción obligatorio')}
         <div class="ensayo-body">
             <div class="ensayo-motivo">${_escEnsayo(est.motivo)}</div>
             ${selector}
             ${instrucciones}
-            ${faltaMinimo
-                ? `<div class="ensayo-error">No hay fuerza mínima para ${_escEnsayo(ctx.terminal)} a ${_escEnsayo(ctx.seccion)} mm².
-                       <br><small>Pide a calidad que la añada en Ensayos tracción → Fuerzas mínimas.</small></div>`
+            ${sinProbeta
+                ? `<div class="ensayo-error">El terminal ${_escEnsayo(ctx.terminal)} no tiene probeta configurada (sección y fuerza mínima).
+                       <br><small>Pide a Calidad que la añada en Calidad → Ensayos → Fuerzas mínimas.</small></div>`
+                : faltaMinimo
+                ? `<div class="ensayo-error">No hay fuerza mínima para ${_escEnsayo(ctx.terminal)} a ${sec} mm².
+                       <br><small>Pide a Calidad que la añada en Calidad → Ensayos → Fuerzas mínimas.</small></div>`
                 : (minimo !== null
                     ? `<div class="ensayo-minimo">Mínimo exigido: <strong>${_fmtN(minimo)}</strong>
                            ${actual.norma ? `<small>(${_escEnsayo(actual.norma)})</small>` : ''}</div>`
@@ -152,8 +163,6 @@ function _pintarFormulario(ctx) {
 async function _registrarEnsayo(ctx) {
     const aviso = ctx.card.querySelector('#ensayo-aviso');
     const boton = ctx.card.querySelector('#ensayo-registrar');
-    const libre = ctx.card.querySelector('#ensayo-seccion-libre');
-    if (libre) ctx.seccion = libre.value.trim();
     const fuerza = ctx.card.querySelector('#ensayo-fuerza').value.trim();
     if (!fuerza) {
         _avisoEnsayo(aviso, 'Escribe la fuerza que marca el dinamómetro.');

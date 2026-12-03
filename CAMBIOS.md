@@ -6,6 +6,10 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.47.1 - 2026-12-03
+- Ensayo de tracción: pide un cable-probeta aparte de la sección que tiene configurada Calidad para ese terminal, no un cable de la orden
+- Ensayo de tracción: si el terminal no tiene probeta configurada ya no te deja bloqueado; avisa y deja seguir trabajando
+
 ## 1.47.0 - 2026-12-02
 - Etiquetas: al subir una edición nueva del Excel se conservan las reagrupaciones hechas a mano y los números de etiqueta, si el cambio no los afecta
 - Etiquetas: al subir el Excel o asignarle el código, se avisa de qué ha cambiado (datos, etiquetas nuevas o quitadas) y de las que cambian de número y hay que reimprimir

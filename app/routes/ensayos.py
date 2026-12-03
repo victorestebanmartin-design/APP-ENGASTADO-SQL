@@ -45,74 +45,23 @@ def calidad_pagina():
 
 # ==================== OPERARIO: estado y registro ====================
 
-def secciones_terminal_bono(nombre_bono, terminal):
-    """Secciones con las que se engasta ese terminal en los Excel del bono."""
-    from repositories.bono_repository import BonoRepository
-    from repositories.orden_repository import OrdenRepository
-    from app.excel_manager import leer_excel_cacheado
-
-    if not nombre_bono or not terminal:
-        return []
-    bono = BonoRepository(db).obtener_bono_por_nombre(nombre_bono)
-    if not bono:
-        return []
-    objetivo = str(terminal).strip().upper()
-    secciones, vistos = set(), set()
-    for orden in OrdenRepository(db).obtener_ordenes_por_bono(bono['id']):
-        archivo = orden.get('archivo_excel')
-        if not archivo or archivo in vistos:
-            continue
-        vistos.add(archivo)
-        ruta = os.path.join(current_app.config['UPLOAD_FOLDER'], archivo)
-        if not os.path.exists(ruta):
-            continue
-        try:
-            df = leer_excel_cacheado(ruta)
-        except Exception:
-            continue
-        col_sec = next((c for c in ('Sección', 'Seccion') if c in df.columns), None)
-        if not col_sec:
-            continue
-        for col_t in ('De Terminal', 'Para Terminal'):
-            if col_t not in df.columns:
-                continue
-            filas = df[df[col_t].astype(str).str.strip().str.upper() == objetivo]
-            for valor in filas[col_sec]:
-                sec = ensayos.normalizar_seccion(valor)
-                if sec:
-                    secciones.add(sec)
-
-    def _orden(s):
-        try:
-            return (0, float(s))
-        except ValueError:
-            return (1, 0.0)
-    return sorted(secciones, key=_orden)
-
-
 @bp.route('/api/ensayos/estado', methods=['GET'])
 def api_ensayos_estado():
     """¿Hay que ensayar antes de engastar este terminal en esta máquina?
 
-    Devuelve además las secciones candidatas (las del bono para ese terminal)
-    con su fuerza mínima, para que el modal no tenga que adivinar nada.
+    Devuelve además las secciones de probeta (las configuradas en Calidad para
+    ese terminal) con su fuerza mínima, para que el modal no adivine nada.
     """
     maquina_id = (request.args.get('maquina_id') or '').strip()
     terminal = (request.args.get('terminal') or '').strip()
-    bono = (request.args.get('bono') or '').strip()
     if not maquina_id or not terminal:
         return jsonify({'success': False, 'message': 'Faltan máquina y terminal'}), 400
     try:
         with db.engine.connect() as conn:
             est = ensayos.estado(conn, maquina_id, terminal)
             secciones = []
-            if est['requerido']:
-                candidatas = secciones_terminal_bono(bono, terminal)
-                if not candidatas:
-                    candidatas = [r[0] for r in conn.execute(text(
-                        "SELECT DISTINCT seccion FROM ensayos_especificaciones "
-                        "WHERE UPPER(terminal_codigo) = UPPER(:t)"), {'t': terminal})]
-                for sec in candidatas:
+            if est['bloquea']:
+                for sec in ensayos.secciones_probeta(conn, terminal):
                     spec = ensayos.especificacion(conn, terminal, sec)
                     secciones.append({
                         'seccion': sec,

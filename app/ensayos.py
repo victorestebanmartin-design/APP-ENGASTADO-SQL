@@ -193,7 +193,16 @@ def estado(conn, maquina_id, terminal, ahora=None):
         'motivo': '',
         'consejo': '',
     }
-    if res['estado'] == 'falta':
+    if res['estado'] == 'falta' and not secciones_probeta(conn, terminal):
+        # Sin probeta configurada no hay ensayo que hacer: bloquear dejaría al
+        # operario parado sin salida. Se avisa cada vez y se sigue (igual que
+        # una máquina sin frecuencia, desplegar no para la planta).
+        salida.update(bloquea=False, estado='sin_probeta',
+                      aviso=(f"Ensayo de tracción no hecho: el terminal {terminal} "
+                             f"no tiene probeta configurada"),
+                      consejo='Pide a Calidad que añada su sección y fuerza mínima '
+                              'en Calidad → Ensayos → Fuerzas mínimas')
+    elif res['estado'] == 'falta':
         salida['motivo'] = (f"Falta el ensayo de tracción de la {ambito} "
                             f"({_MOTIVOS_TEXTO.get(res['motivo_ensayo'], res['motivo_ensayo'])})")
         salida['consejo'] = 'Haz el ensayo de una probeta y anota la fuerza de rotura'
@@ -205,6 +214,29 @@ def estado(conn, maquina_id, terminal, ahora=None):
 
 
 # ==================== ESPECIFICACIONES ====================
+
+def secciones_probeta(conn, terminal):
+    """Secciones de cable-probeta con las que se ensaya ese terminal.
+
+    Salen de las fuerzas mínimas que ha configurado Calidad: primero las
+    propias del terminal y, si no tiene, las genéricas. Nunca de los cables
+    de la orden: el ensayo es destructivo y se hace con una probeta aparte, y
+    la «Sección» del Excel puede ser una manguera ('3X0,5+P').
+    """
+    def _orden(s):
+        try:
+            return (0, float(s))
+        except ValueError:
+            return (1, 0.0)
+
+    for filtro in ("UPPER(terminal_codigo) = UPPER(:t)", "terminal_codigo = ''"):
+        filas = conn.execute(text(
+            f"SELECT DISTINCT seccion FROM ensayos_especificaciones WHERE {filtro}"),
+            {'t': terminal or ''}).fetchall()
+        if filas:
+            return sorted((r[0] for r in filas), key=_orden)
+    return []
+
 
 def especificacion(conn, terminal, seccion):
     """Fuerza mínima para ese terminal y sección: primero la propia del

@@ -199,6 +199,10 @@ modal está en `static/js/v3/v3-ensayos.js`. Al revés que el pick-to-light:
 - **`ensayos_traccion` solo admite inserciones** (triggers). Nada de UPDATE ni
   DELETE "para arreglar un dato": se corrige añadiendo otro registro. Guarda
   copiados nombres y fuerza exigida a propósito, para auditorías.
+- **La probeta es un cable aparte**, de la sección configurada en Fuerzas
+  mínimas (`secciones_probeta`: la del terminal, si no la genérica), nunca la
+  «Sección» del Excel de la orden (puede ser una manguera, `3X0,5+P`). Sin
+  ninguna configurada no hay ensayo posible: avisa (`sin_probeta`) y deja seguir.
 - **`maquinas.ensayo_frecuencia` NULL = sin ensayo.** Es el valor por defecto
   para que desplegar no pare la planta; no lo cambies por uno "sugerido".
 - La tarjeta del supervisor reutiliza la captura armada de
