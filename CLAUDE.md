@@ -210,6 +210,22 @@ modal está en `static/js/v3/v3-ensayos.js`. Al revés que el pick-to-light:
   ahí tiene que fijar `tipo` y `ref` también en el `ON CONFLICT`, o hereda los
   de la anterior.
 
+## Series en mazo: el número impreso no es `sub_numero`
+
+La cortadora no sabe de series: corta por sección y elemento, y cada cable sale
+en el paquete de su (cable, elemento) con la etiqueta antigua del cortador. La
+serie se monta después, en el reetiquetado de Manguitos, sacando sus marcas de
+esos paquetes (`mazos_de_serie`, `app/colisiones_etiquetas.py`). Por eso la
+serie lleva una sola etiqueta y no una sub-etiqueta por cable.
+
+- La BD sigue teniendo una fila por cable + elemento (engastado, embalaje y el
+  report la necesitan). Lo impreso es `sub_etiqueta`: 0 = bajo la de la serie,
+  k = la de su sección (solo si la serie mezcla secciones), NULL = etiqueta
+  generada antes del cambio, que se imprime con `sub_numero` como siempre. No
+  rellenes las NULL "para unificar": esas hojas ya están pegadas en planta.
+- Para enseñar un número de etiqueta usa `etiqueta_de`/`sub_impreso` (o
+  `COALESCE(sub_etiqueta, sub_numero)` en SQL), nunca `sub_numero` a pelo.
+
 ## Embalaje: el reparto es del código de corte, no de la orden
 
 Botón EMBALAJE de engastado (`app/embalaje.py`, `app/routes/embalaje.py`,

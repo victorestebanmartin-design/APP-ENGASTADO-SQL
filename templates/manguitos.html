@@ -175,6 +175,11 @@
     .mg-reet-mover { font-size: 13px; color: #7f1d1d; background: #fef2f2; border-radius: 6px; padding: 4px 8px; margin-top: 4px; }
     .mg-reet-mover b { color: #dc2626; }
     .mg-reet-igual { color: #6b7280; font-size: 11px; }
+    .mg-reet-mazo-cab { font-weight: 800; color: #92400e; font-size: 15px; background: #fef3c7; border-radius: 6px; padding: 4px 8px; margin-bottom: 6px; }
+    .mg-reet-mazo-cab small { font-weight: 400; color: #78350f; margin-left: 6px; }
+    .mg-reet-origen { font-size: 13px; color: #1f2937; padding: 4px 0; border-top: 1px dashed #e5e7eb; }
+    .mg-reet-origen:first-of-type { border-top: 0; }
+    .mg-reet-origen .mg-reet-paq { color: #6b7280; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -386,14 +391,27 @@
           <p id="mg-reet-resumen">—</p>
         </div>
         <div class="modal-operario-body">
-          <p class="mg-reet-explica">
-            La máquina de corte junta los cables que comparten <strong>cable y elemento</strong>
-            aunque vayan en series distintas. Cada paquete lleva la etiqueta
-            <strong>principal</strong>; las demás están en el recuadro <strong>RESERVA</strong>
-            de la hoja de etiquetas, dentro de la caja de corte. Separa los cables indicados
-            (por marca y longitud) y pégales su etiqueta de reserva.
-          </p>
-          <div id="mg-reet-lista" class="mg-reet-lista"></div>
+          <div class="mg-reet-lista">
+            <div id="mg-reet-mazos" class="hidden">
+              <p class="mg-reet-explica">
+                <strong>Series:</strong> la cortadora deja sus cables en el paquete de su
+                <strong>cable y elemento</strong> (lo que pone la etiqueta del cortador).
+                Coge la etiqueta de la serie de la hoja, saca de cada paquete las marcas
+                indicadas y júntalas todas con una brida bajo esa etiqueta.
+              </p>
+              <div id="mg-reet-mazos-lista"></div>
+            </div>
+            <div id="mg-reet-reservas" class="hidden">
+              <p class="mg-reet-explica">
+                <strong>Paquetes juntados:</strong> la máquina junta los cables que comparten
+                <strong>cable y elemento</strong> aunque lleven etiquetas distintas. Cada paquete
+                lleva la etiqueta <strong>principal</strong>; las demás están en el recuadro
+                <strong>RESERVA</strong> de la hoja. Separa los cables indicados (por marca y
+                longitud) y pégales su etiqueta de reserva.
+              </p>
+              <div id="mg-reet-lista"></div>
+            </div>
+          </div>
         </div>
         <div class="modal-bono-footer">
           <button type="button" id="btn-mg-reet-volver" class="btn-volver-modal">← Volver</button>

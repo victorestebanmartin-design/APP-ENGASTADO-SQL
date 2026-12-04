@@ -6,6 +6,11 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.48.0 - 2026-12-04
+- Etiquetas: cada serie (mazo bornas, mazo central…) sale con una sola etiqueta, sin las sub-etiquetas 1.01, 1.02… por cable. Solo lleva sub-etiquetas si mezcla secciones, una por sección
+- Manguitos: antes del guiado, el reetiquetado dice para cada serie de qué paquete de la cortadora (cable y elemento) sacar cada marca para juntarlas bajo su etiqueta
+- Las hojas ya impresas siguen igual: el cambio se aplica al volver a generar las etiquetas del Excel
+
 ## 1.47.1 - 2026-12-03
 - Ensayo de tracción: pide un cable-probeta aparte de la sección que tiene configurada Calidad para ese terminal, no un cable de la orden
 - Ensayo de tracción: si el terminal no tiene probeta configurada ya no te deja bloqueado; avisa y deja seguir trabajando

@@ -33,7 +33,7 @@ from app.ficheros import reemplazar_con_reintento
 from app.mangueras_editor import (
     leer_preparacion, exportar_preparacion, listar_biblioteca_retractiles,
 )
-from app.colisiones_etiquetas import detectar_colisiones, etiqueta_texto
+from app.colisiones_etiquetas import detectar_colisiones, etiqueta_de, mazos_de_serie
 from app.auth import (
     requiere_pin_admin,
     requiere_modulo,
@@ -88,7 +88,7 @@ def _buscador_etiquetas(archivo):
     try:
         with db.engine.connect() as conn:
             rows = conn.execute(text(
-                """SELECT elemento, numero_etiqueta, sub_numero, cod_cable, grupo_serie
+                """SELECT elemento, numero_etiqueta, COALESCE(sub_etiqueta, sub_numero), cod_cable, grupo_serie
                    FROM etiquetas_elementos
                    WHERE archivo_excel = :arch AND (es_grupo_padre = 0 OR COALESCE(es_padre_manual,0) = 1)
                    ORDER BY numero_etiqueta, sub_numero"""
@@ -297,7 +297,7 @@ def api_mangueras_datos():
         try:
             with db.engine.connect() as conn:
                 rows_full = conn.execute(text(
-                    """SELECT elemento, numero_etiqueta, sub_numero, cod_cable
+                    """SELECT elemento, numero_etiqueta, COALESCE(sub_etiqueta, sub_numero), cod_cable
                        FROM etiquetas_elementos
                        WHERE archivo_excel = :arch AND (es_grupo_padre = 0 OR COALESCE(es_padre_manual,0) = 1)"""
                 ), {'arch': archivo}).fetchall()
@@ -409,6 +409,10 @@ def api_manguitos_reetiquetado():
     cables se quedan con la etiqueta principal y cuáles hay que pasar a cada
     etiqueta de reserva. Los cables se distinguen por marca y longitud; si en
     la principal hay otros iguales, da lo mismo cuál se mueve.
+
+    Y 'mazos': por cada etiqueta de serie en mazo, de qué paquetes de la
+    cortadora (cable + elemento, lo que pone su etiqueta antigua) hay que
+    sacar qué marcas para juntarlas bajo ella (ver mazos_de_serie).
     """
     data = request.get_json() or {}
     archivo = data.get('archivo', '').strip()
@@ -417,15 +421,17 @@ def api_manguitos_reetiquetado():
     try:
         with db.engine.connect() as conn:
             rows = conn.execute(text(
-                """SELECT numero_etiqueta, sub_numero, cod_cable, elemento, grupo_serie, num_cables
+                """SELECT numero_etiqueta, sub_numero, cod_cable, elemento, grupo_serie, num_cables,
+                          sub_etiqueta, seccion
                    FROM etiquetas_elementos WHERE archivo_excel = :arch
                    ORDER BY numero_etiqueta, sub_numero"""
             ), {'arch': archivo}).fetchall()
         etiquetas = [dict(zip(('numero_etiqueta', 'sub_numero', 'cod_cable', 'elemento',
-                               'grupo_serie', 'num_cables'), r)) for r in rows]
+                               'grupo_serie', 'num_cables', 'sub_etiqueta', 'seccion'), r)) for r in rows]
         colisiones = detectar_colisiones(etiquetas)
-        if not colisiones:
-            return jsonify({'success': True, 'colisiones': []})
+        mazos = mazos_de_serie(etiquetas)
+        if not colisiones and not mazos:
+            return jsonify({'success': True, 'colisiones': [], 'mazos': []})
 
         upload_folder = current_app.config.get('UPLOAD_FOLDER', 'data/cortes')
         filepath = ExcelManager(upload_folder)._ruta_segura(archivo)
@@ -453,7 +459,7 @@ def api_manguitos_reetiquetado():
 
         def _ficha(e, cod, elem):
             cuenta = _cables(cod, elem, (e.get('grupo_serie') or '').strip())
-            return {'etiqueta': etiqueta_texto(e['numero_etiqueta'], e['sub_numero']),
+            return {'etiqueta': etiqueta_de(e),
                     'num_cables': e['num_cables'], 'cuenta': cuenta}
 
         salida = []
@@ -470,7 +476,14 @@ def api_manguitos_reetiquetado():
             salida.append({'cod_cable': cod, 'elemento': elem,
                            'principal': {'etiqueta': principal['etiqueta'], 'num_cables': principal['num_cables']},
                            'reservas': reservas})
-        return jsonify({'success': True, 'colisiones': salida})
+
+        # Series en mazo: de cada paquete de la cortadora, qué marcas sacar.
+        for m in mazos:
+            for o in m['origenes']:
+                cuenta = _cables(o['cod_cable'], o['elemento'], m['serie'])
+                o['cables'] = [{'marca': mc, 'longitud': l, 'cantidad': n}
+                               for (mc, l), n in sorted(cuenta.items(), key=lambda kv: (str(kv[0][0]), kv[0][1] or 0))]
+        return jsonify({'success': True, 'colisiones': salida, 'mazos': mazos})
     except Exception as e:
         return error_interno(e)
 

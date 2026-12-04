@@ -18,7 +18,7 @@ import hashlib
 from datetime import datetime
 import pandas as pd
 
-from app.colisiones_etiquetas import detectar_colisiones, etiqueta_texto
+from app.colisiones_etiquetas import detectar_colisiones, etiqueta_texto, sub_impreso, va_en_mazo
 
 from repositories.proyecto_repository import ProyectoRepository
 from repositories.orden_repository import OrdenRepository
@@ -65,7 +65,8 @@ def api_etiquetas_grupos_json():
                 grupo_serie,
                 es_grupo_padre,
                 sub_numero,
-                COALESCE(es_padre_manual, 0)
+                COALESCE(es_padre_manual, 0),
+                sub_etiqueta
             FROM etiquetas_elementos
             ORDER BY numero_etiqueta, sub_numero
         """
@@ -90,7 +91,8 @@ def api_etiquetas_grupos_json():
                 'grupo_serie': row[11],
                 'es_grupo_padre': row[12],
                 'sub_numero': row[13],
-                'es_padre_manual': row[14]
+                'es_padre_manual': row[14],
+                'sub_etiqueta': row[15],
             })
         
         return jsonify({
@@ -122,7 +124,8 @@ def _grupos_de_archivo(archivo):
             grupo_serie,
             es_grupo_padre,
             sub_numero,
-            COALESCE(es_padre_manual, 0)
+            COALESCE(es_padre_manual, 0),
+            sub_etiqueta
         FROM etiquetas_elementos
         WHERE archivo_excel = :archivo
         ORDER BY numero_etiqueta, sub_numero
@@ -150,7 +153,8 @@ def _grupos_de_archivo(archivo):
             'grupo_serie': row[11],
             'es_grupo_padre': row[12],
             'sub_numero': row[13],
-            'es_padre_manual': row[14]
+            'es_padre_manual': row[14],
+            'sub_etiqueta': row[15],
         })
     return grupos, codigo_corte
 
@@ -572,7 +576,7 @@ def generar_html_etiquetas_impresion(grupos, archivo, codigo_corte="", color_map
     
     <div class="header no-print">
         <h2>Etiquetas de Grupos - {archivo}</h2>
-        <p style="margin-top: 10px; color: #666;">Total de etiquetas: {len(grupos)}</p>
+        <p style="margin-top: 10px; color: #666;">Total de etiquetas: {{total}}</p>
     </div>
     
     <div class="etiquetas-container">
@@ -632,6 +636,26 @@ def generar_html_etiquetas_impresion(grupos, archivo, codigo_corte="", color_map
 """
         return h
 
+    # Series en mazo: sus cables no llevan pegatina propia (se juntan bajo la
+    # de la serie en el reetiquetado). Si la serie mezcla secciones, una
+    # pegatina por sección, no una por cable.
+    impresas = []
+    secciones_vistas = set()
+    for g in grupos:
+        if not va_en_mazo(g):
+            impresas.append(g)
+            continue
+        sub = sub_impreso(g)
+        clave = (g.get('archivo') or g.get('archivo_excel'), g.get('numero_etiqueta'), sub)
+        if sub <= 0 or clave in secciones_vistas:
+            continue
+        secciones_vistas.add(clave)
+        impresas.append({'numero_etiqueta': g.get('numero_etiqueta'), 'sub_numero': sub,
+                         'es_grupo_padre': 0, 'cod_cable': '',
+                         'elemento': str(g.get('grupo_serie') or ''),
+                         'seccion': g.get('seccion') or ''})
+    grupos = impresas
+
     # La máquina de corte junta lo que comparte (cable, elemento), sea cual
     # sea la serie: una etiqueta se queda en la hoja y las demás van a reserva.
     reservas = []   # (grupo, texto de la etiqueta principal)
@@ -653,6 +677,7 @@ def generar_html_etiquetas_impresion(grupos, archivo, codigo_corte="", color_map
         celdas += ['<div class="etiqueta-vacia"></div>'] * (-len(celdas) % 13)
         celdas += [_celda(g, i, principal=txt) for i, (g, txt) in enumerate(reservas)]
 
+    html = html.replace('{total}', str(len(celdas) - celdas.count('<div class="etiqueta-vacia"></div>')), 1)
     for i, celda in enumerate(celdas):
         html += celda
         # Salto de página cada 65 etiquetas (13 columnas x 5 filas)
@@ -731,7 +756,7 @@ def api_etiquetas_grupos_bono(nombre_bono):
                 cur.execute("""
                     SELECT numero_etiqueta, cod_cable, elemento, descripcion, seccion,
                            longitud, de_terminal, num_cables, num_terminales, archivo_excel, codigo_corte,
-                           grupo_serie, es_grupo_padre, sub_numero, COALESCE(es_padre_manual, 0)
+                           grupo_serie, es_grupo_padre, sub_numero, COALESCE(es_padre_manual, 0), sub_etiqueta
                     FROM etiquetas_elementos
                     WHERE LOWER(archivo_excel) = LOWER(?) OR LOWER(codigo_corte) = LOWER(?)
                     ORDER BY numero_etiqueta, sub_numero
@@ -748,7 +773,7 @@ def api_etiquetas_grupos_bono(nombre_bono):
                     cur.execute("""
                         SELECT numero_etiqueta, cod_cable, elemento, descripcion, seccion,
                                longitud, de_terminal, num_cables, num_terminales, archivo_excel, codigo_corte,
-                               grupo_serie, es_grupo_padre, sub_numero, COALESCE(es_padre_manual, 0)
+                               grupo_serie, es_grupo_padre, sub_numero, COALESCE(es_padre_manual, 0), sub_etiqueta
                         FROM etiquetas_elementos
                         WHERE LOWER(codigo_corte) LIKE LOWER(?) || '%'
                            OR LOWER(codigo_corte) = LOWER(?)
@@ -777,7 +802,8 @@ def api_etiquetas_grupos_bono(nombre_bono):
                 'grupo_serie': row[11],
                 'es_grupo_padre': row[12],
                 'sub_numero': row[13],
-                'es_padre_manual': row[14]
+                'es_padre_manual': row[14],
+                'sub_etiqueta': row[15],
             })
         
         return jsonify({
@@ -1118,6 +1144,14 @@ def regenerar_etiquetas_con_resumen(archivo: str, excel_path: str, heredar_de: s
             'longitud': 0.0, 'de_terminal': primer_det, 'num_cables': total_cables,
             'num_terminales': total_terminales, 'archivo': archivo, 'codigo_corte': codigo_corte
         })
+        # La serie va en mazo: sus cables no llevan etiqueta propia, se juntan
+        # bajo la de la serie. Solo si mezcla secciones, una sub-etiqueta por
+        # sección (ver app/colisiones_etiquetas.py).
+        secciones = []
+        for _, _, row_data in miembros:
+            sec = _get_cols_r(row_data)[1]
+            if sec not in secciones:
+                secciones.append(sec)
         for sub_idx, (cod_cable, elemento, row_data) in enumerate(miembros, 1):
             mask = ((df['Cod. cable'] == cod_cable) &
                     (df['De Elemento Etiquetas'] == elemento) &
@@ -1126,6 +1160,7 @@ def regenerar_etiquetas_con_resumen(archivo: str, excel_path: str, heredar_de: s
             desc, sec, lon, det = _get_cols_r(row_data)
             grupos_generados.append({
                 'numero_etiqueta': numero_etiqueta, 'sub_numero': sub_idx, 'es_grupo_padre': 0,
+                'sub_etiqueta': secciones.index(sec) + 1 if len(secciones) > 1 else 0,
                 'grupo_serie': serie_code, 'cod_cable': cod_cable, 'elemento': elemento,
                 'descripcion': desc, 'seccion': sec, 'longitud': lon, 'de_terminal': det,
                 'num_cables': nc, 'num_terminales': nc, 'archivo': archivo, 'codigo_corte': codigo_corte
@@ -1154,10 +1189,12 @@ def regenerar_etiquetas_con_resumen(archivo: str, excel_path: str, heredar_de: s
         INSERT INTO etiquetas_elementos
         (archivo_excel, codigo_corte, numero_etiqueta, sub_numero, es_grupo_padre,
          grupo_serie, cod_cable, elemento, descripcion, seccion, longitud,
-         de_terminal, num_cables, num_terminales, numero_etiqueta_original, es_padre_manual)
+         de_terminal, num_cables, num_terminales, numero_etiqueta_original, es_padre_manual,
+         sub_etiqueta)
         VALUES (:archivo, :codigo_corte, :numero, :sub_numero, :es_grupo_padre,
                 :grupo_serie, :cod_cable, :elemento, :descripcion, :seccion, :longitud,
-                :de_terminal, :num_cables, :num_terminales, :original, :manual)
+                :de_terminal, :num_cables, :num_terminales, :original, :manual,
+                :sub_etiqueta)
     """
     with db.engine.connect() as conn:
         anteriores, manuales = _foto_etiquetas(conn, heredar_de or archivo)
@@ -1177,6 +1214,7 @@ def regenerar_etiquetas_con_resumen(archivo: str, excel_path: str, heredar_de: s
                 'num_cables': g['num_cables'], 'num_terminales': g['num_terminales'],
                 'original': g.get('numero_etiqueta_original'),
                 'manual': g.get('es_padre_manual', 0),
+                'sub_etiqueta': g.get('sub_etiqueta'),
             })
         conn.commit()
 

@@ -132,6 +132,10 @@ def _apply_migrations(db_path):
         missing.append("ALTER TABLE etiquetas_elementos ADD COLUMN numero_etiqueta_original INTEGER")
     if 'es_padre_manual' not in cols:
         missing.append("ALTER TABLE etiquetas_elementos ADD COLUMN es_padre_manual INTEGER NOT NULL DEFAULT 0")
+    if 'sub_etiqueta' not in cols:
+        # Sub-número impreso de un cable de serie en mazo (ver colisiones_etiquetas).
+        # NULL = etiqueta de antes: las hojas ya impresas siguen cuadrando.
+        missing.append("ALTER TABLE etiquetas_elementos ADD COLUMN sub_etiqueta INTEGER")
 
     for sql in missing:
         cur.execute(sql)

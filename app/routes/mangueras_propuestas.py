@@ -81,7 +81,8 @@ def numeros_paquete(conn, archivos):
     tablas = {}
     for archivo in set(archivos):
         filas = conn.execute(text(
-            'SELECT numero_etiqueta, sub_numero, grupo_serie, cod_cable, elemento FROM etiquetas_elementos '
+            'SELECT numero_etiqueta, COALESCE(sub_etiqueta, sub_numero) AS sub_numero, grupo_serie, '
+            'cod_cable, elemento FROM etiquetas_elementos '
             'WHERE archivo_excel=:archivo AND es_grupo_padre=0 ORDER BY numero_etiqueta, sub_numero'
         ), {'archivo': archivo}).mappings().all()
 

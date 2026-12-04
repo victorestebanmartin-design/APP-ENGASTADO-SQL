@@ -752,15 +752,52 @@
 
     // ── Reetiquetado previo al guiado ───────────────────────────────────
     // La máquina de corte junta los cables con el mismo (cable, elemento) aunque
-    // sean de series distintas. Si hay alguno, el guiado no empieza hasta que
-    // el operario confirme que ha repartido los cables y pegado las etiquetas
-    // de reserva. Si la consulta falla no se bloquea el trabajo.
+    // sean de series distintas. Si hay alguno, o series que montar en mazo, el
+    // guiado no empieza hasta que el operario confirme que ha repartido los
+    // cables y pegado las etiquetas. Si la consulta falla no se bloquea el trabajo.
     function fmtLongitud(l) {
       return l == null ? '' : ' · ' + String(l).replace('.', ',') + ' m';
     }
 
-    function pintarReetiquetado(colisiones) {
+    function fmtCables(cables, numCables) {
+      var txt = (cables || []).map(function (k) {
+        return k.cantidad + '× marca <b>' + esc(k.marca || '—') + '</b>' + esc(fmtLongitud(k.longitud));
+      }).join(' &nbsp;·&nbsp; ');
+      return txt || (numCables + ' cable' + (numCables !== 1 ? 's' : ''));
+    }
+
+    // Series en mazo: de qué paquete de la cortadora sale cada cable. El
+    // paquete se reconoce por cable + elemento (la etiqueta del cortador) y,
+    // si tiene cables sueltos, también por la etiqueta nuestra que le toca.
+    function pintarMazos(mazos) {
+      var caja = document.getElementById('mg-reet-mazos');
+      caja.classList.toggle('hidden', !mazos.length);
+      document.getElementById('mg-reet-mazos-lista').innerHTML = mazos.map(function (m) {
+        var seccion = m.seccion ? ' · sección ' + esc(m.seccion) : '';
+        var origenes = m.origenes.map(function (o) {
+          var paq = o.etiqueta_paquete
+            ? 'paquete de la etiqueta <b>#' + esc(o.etiqueta_paquete) + '</b>'
+            : 'paquete solo de series';
+          return '<div class="mg-reet-origen">' +
+                   '<b>' + esc(o.elemento) + '</b> · ' + esc(o.cod_cable) +
+                   ' <span class="mg-reet-paq">(' + paq + (o.seccion ? ' · ' + esc(o.seccion) : '') + ')</span><br>' +
+                   fmtCables(o.cables, o.num_cables) +
+                 '</div>';
+        }).join('');
+        return '<div class="mg-reet-item">' +
+                 '<div class="mg-reet-mazo-cab">Etiqueta #' + esc(m.etiqueta) + ' · ' + esc(m.serie) + seccion +
+                   '<small>' + m.num_cables + ' cable' + (m.num_cables !== 1 ? 's' : '') +
+                   ' de ' + m.origenes.length + ' paquete' + (m.origenes.length !== 1 ? 's' : '') + '</small></div>' +
+                 origenes +
+               '</div>';
+      }).join('');
+    }
+
+    function pintarReetiquetado(colisiones, mazos) {
+      pintarMazos(mazos);
+      document.getElementById('mg-reet-reservas').classList.toggle('hidden', !colisiones.length);
       var nReservas = colisiones.reduce(function (a, c) { return a + c.reservas.length; }, 0);
+      var nCablesMazo = mazos.reduce(function (a, m) { return a + m.num_cables; }, 0);
       var instrucciones = [];
       colisiones.forEach(function (c) {
         c.reservas.forEach(function (r) { instrucciones.push({ colision: c, reserva: r }); });
@@ -770,9 +807,16 @@
         var etqB = String(b.reserva.etiqueta).split('.').map(Number);
         return (etqA[0] - etqB[0]) || ((etqA[1] || 0) - (etqB[1] || 0));
       });
-      document.getElementById('mg-reet-resumen').textContent =
-        colisiones.length + ' paquete' + (colisiones.length !== 1 ? 's' : '') + ' juntados por la máquina · ' +
-        nReservas + ' etiqueta' + (nReservas !== 1 ? 's' : '') + ' de reserva';
+      var partes = [];
+      if (mazos.length) {
+        partes.push(mazos.length + ' etiqueta' + (mazos.length !== 1 ? 's' : '') + ' de serie · ' +
+                    nCablesMazo + ' cable' + (nCablesMazo !== 1 ? 's' : '') + ' que juntar');
+      }
+      if (colisiones.length) {
+        partes.push(colisiones.length + ' paquete' + (colisiones.length !== 1 ? 's' : '') + ' juntados por la máquina · ' +
+                    nReservas + ' etiqueta' + (nReservas !== 1 ? 's' : '') + ' de reserva');
+      }
+      document.getElementById('mg-reet-resumen').textContent = partes.join(' · ');
       document.getElementById('mg-reet-lista').innerHTML = instrucciones.map(function (instruccion) {
         var c = instruccion.colision;
         var r = instruccion.reserva;
@@ -791,6 +835,7 @@
 
     async function comprobarReetiquetado(corte) {
       var colisiones = [];
+      var mazos = [];
       try {
         var res  = await fetch('/api/manguitos/reetiquetado', {
           method: 'POST',
@@ -799,16 +844,17 @@
         });
         var data = await res.json();
         if (data.success && data.colisiones) colisiones = data.colisiones;
+        if (data.success && data.mazos) mazos = data.mazos;
       } catch (e) {
         console.error('No se pudo comprobar el reetiquetado:', e);
       }
-      if (!colisiones.length) {
+      if (!colisiones.length && !mazos.length) {
         cerrar();
         cargarGuiado(corte);
         return;
       }
       corteSel = corte;
-      pintarReetiquetado(colisiones);
+      pintarReetiquetado(colisiones, mazos);
       mostrarVista('reetiquetado');
     }
 

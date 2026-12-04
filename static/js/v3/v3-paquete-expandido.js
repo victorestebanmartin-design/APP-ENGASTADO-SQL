@@ -109,9 +109,18 @@ async function mostrarPaqueteExpandido() {
         // El sub-número tiene que ser el de la etiqueta impresa: la serie tiene
         // hijos que no llevan este terminal, así que contar los de pantalla
         // (1, 2, 3...) no coincide con lo que pone en el paquete.
+        const filaEtiqueta = sub => buscarGrupoEtiqueta(sub.cod_cable, sub.elemento, gruposEtiquetas2, sub.archivo_excel, grupoSerie, true);
         const subEtiquetado = sub => {
-            const g = buscarGrupoEtiqueta(sub.cod_cable, sub.elemento, gruposEtiquetas2, sub.archivo_excel, grupoSerie, true);
+            const g = filaEtiqueta(sub);
             return g && g.sub_numero > 0 ? g.sub_numero : null;
+        };
+        // Serie en mazo (sub_etiqueta no nula): el cable no lleva etiqueta
+        // propia; va bajo la de la serie (0) o la de su sección (1, 2...).
+        const subImpreso = sub => {
+            const g = filaEtiqueta(sub);
+            if (!g) return null;
+            if (g.sub_etiqueta !== null && g.sub_etiqueta !== undefined) return Number(g.sub_etiqueta);
+            return g.sub_numero > 0 ? g.sub_numero : null;
         };
         // Agrupacion manual: el padre es un elemento real y lleva la etiqueta
         // del padre a secas (sin .NN); va el primero.
@@ -122,7 +131,9 @@ async function mostrarPaqueteExpandido() {
             : `<span style="display:inline-block;background:#6c757d;color:white;padding:8px 16px;border-radius:8px;font-weight:bold;font-size:1.1em;margin-bottom:10px;">&#128230; ${grupoSerie}</span>`;
 
         const subPaquetesHtml = (paquete.sub_paquetes || []).map((sub, i) => {
-            const numSub = sub.es_padre_propio ? `${numPadre}` : numPadre ? `${numPadre}.${String(subEtiquetado(sub) || sub.sub_numero || (i+1)).padStart(2, '0')}` : `${i+1}`;
+            const impreso = sub.es_padre_propio ? null : subImpreso(sub);
+            const numSub = (sub.es_padre_propio || (numPadre && impreso === 0)) ? `${numPadre}`
+                : numPadre ? `${numPadre}.${String(impreso || sub.sub_numero || (i+1)).padStart(2, '0')}` : `${i+1}`;
             const _sub = getCodCableColor(sub.cod_cable);
             const cablesDe   = sub.cables_de_terminal   || [];
             const cablesPara = sub.cables_para_terminal || [];

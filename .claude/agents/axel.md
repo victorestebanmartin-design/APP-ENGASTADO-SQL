@@ -116,7 +116,15 @@ solos (van al usuario con 400); lo demás es fallo del servidor y va a
 
 - Una **serie** (columna `Series` del Excel) genera un **padre virtual**
   (`cod_cable = 'GRUPO_SERIE'`, `es_grupo_padre = 1`, `sub_numero = 0`) más sus
-  hijos con `sub_numero` 1, 2, 3… El número que se imprime es `25.01`, `25.02`.
+  hijos con `sub_numero` 1, 2, 3… (una fila por cable + elemento).
+- **Series en mazo** (desde 1.48.0): lo que se imprime no es `sub_numero` sino
+  `sub_etiqueta`. 0 = el cable va bajo la etiqueta de la serie (`25`); k = la
+  sub-etiqueta de su sección (`25.0k`), solo si la serie mezcla secciones;
+  NULL = etiqueta generada antes, se imprime `sub_numero` como siempre. La
+  cortadora no sabe de series: sus cables salen en el paquete de su (cable,
+  elemento) y se juntan en el reetiquetado de Manguitos
+  (`mazos_de_serie` en `app/colisiones_etiquetas.py`). Para el número impreso
+  usa `etiqueta_de` / `sub_impreso`, nunca `sub_numero` a pelo.
 - La agrupación es por **(cable, elemento, serie)**: el mismo elemento puede
   estar en varias series y son grupos distintos. Y `TB1` y `TB1(S206)` **no**
   se fusionan aunque compartan `cod_cable` y base del nombre.

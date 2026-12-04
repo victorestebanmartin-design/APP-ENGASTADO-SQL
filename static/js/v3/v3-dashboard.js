@@ -94,8 +94,11 @@ function obtenerNumeroEtiqueta(codCable, elemento, gruposEtiquetas, archivoExcel
     if (!grupo) return null;
 
     // Si es un hijo de serie (sub_numero > 0), devolver "25.01", "25.02", etc.
-    if (grupo.sub_numero && grupo.sub_numero > 0) {
-        const subPad = String(grupo.sub_numero).padStart(2, '0');
+    // Serie en mazo: sub_etiqueta es lo impreso (0 = va bajo la de la serie, "25").
+    const sub = (grupo.sub_etiqueta !== null && grupo.sub_etiqueta !== undefined)
+        ? Number(grupo.sub_etiqueta) : grupo.sub_numero;
+    if (sub && sub > 0) {
+        const subPad = String(sub).padStart(2, '0');
         return `${grupo.numero_etiqueta}.${subPad}`;
     }
     return grupo.numero_etiqueta;

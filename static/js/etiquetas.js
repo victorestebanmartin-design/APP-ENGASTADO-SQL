@@ -152,6 +152,30 @@ async function cargarGrupos() {
 }
 
 /**
+ * Las etiquetas que salen en la hoja, como las imprime el servidor
+ * (generar_html_etiquetas_impresion): los cables de una serie en mazo
+ * (sub_etiqueta no nula) no llevan pegatina propia; si la serie mezcla
+ * secciones, sale una por sección.
+ */
+function etiquetasImpresas(grupos) {
+    const vistas = new Set();
+    const salida = [];
+    grupos.forEach(g => {
+        const enMazo = g.grupo_serie && g.sub_numero > 0 && g.cod_cable !== 'GRUPO_SERIE'
+            && g.sub_etiqueta !== null && g.sub_etiqueta !== undefined;
+        if (!enMazo) { salida.push(g); return; }
+        const sub = Number(g.sub_etiqueta);
+        const clave = `${g.archivo}|${g.numero_etiqueta}|${sub}`;
+        if (sub <= 0 || vistas.has(clave)) return;
+        vistas.add(clave);
+        salida.push({ numero_etiqueta: g.numero_etiqueta, sub_numero: sub, es_grupo_padre: 0,
+                      cod_cable: '', elemento: String(g.grupo_serie), seccion: g.seccion || '',
+                      descripcion: '' });
+    });
+    return salida;
+}
+
+/**
  * Mostrar información de los grupos cargados
  */
 function mostrarInfoGrupos() {
@@ -160,7 +184,7 @@ function mostrarInfoGrupos() {
     const statEtiquetas = document.getElementById('stat_etiquetas');
     
     // Filtrar solo grupos padre con sección (excluir sub-filas de series múltiples)
-    const gruposConSeccion = gruposCargados.filter(g => g.seccion && String(g.seccion).trim());
+    const gruposConSeccion = etiquetasImpresas(gruposCargados).filter(g => g.seccion && String(g.seccion).trim());
     const gruposPadre = gruposConSeccion.filter(g => !g.sub_numero || g.sub_numero == 0);
     
     statGrupos.textContent = gruposPadre.length;
@@ -185,7 +209,7 @@ function generarVistaPrevia() {
     const previewSection = document.getElementById('preview_section');
     
     // Filtrar solo grupos con sección
-    const gruposConSeccion = gruposCargados.filter(g => g.seccion && String(g.seccion).trim());
+    const gruposConSeccion = etiquetasImpresas(gruposCargados).filter(g => g.seccion && String(g.seccion).trim());
     
     // Generar HTML de las etiquetas en formato real (13x5)
     let html = '<div style="display: grid; grid-template-columns: repeat(13, 30px); grid-template-rows: repeat(5, 55px); gap: 2px; font-size: 6px; width: fit-content; background: #f5f5f5; padding: 10px;">';

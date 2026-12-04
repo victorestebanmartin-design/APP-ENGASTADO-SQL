@@ -59,7 +59,8 @@ def paquetes_de_archivo(conn, archivo):
     """
     filas = conn.execute(text("""
         SELECT numero_etiqueta, sub_numero, es_grupo_padre, grupo_serie,
-               cod_cable, elemento, descripcion, seccion, num_cables
+               cod_cable, elemento, descripcion, seccion, num_cables,
+               COALESCE(sub_etiqueta, sub_numero) AS sub_impreso
         FROM etiquetas_elementos
         WHERE archivo_excel = :a
         ORDER BY numero_etiqueta, sub_numero
@@ -71,7 +72,7 @@ def paquetes_de_archivo(conn, archivo):
             padre = por_numero.get(f['numero_etiqueta'])
             if padre is not None:
                 padre['contenido'].append({
-                    'etiqueta': _texto_etiqueta(f['numero_etiqueta'], f['sub_numero']),
+                    'etiqueta': _texto_etiqueta(f['numero_etiqueta'], f['sub_impreso']),
                     'cod_cable': f['cod_cable'], 'elemento': f['elemento']})
             continue
         es_serie = bool(f['es_grupo_padre'])
