@@ -208,6 +208,28 @@ aprovechan mejor el espacio y casi nunca hace falta hacer scroll.
 4. Pantalla completa no es modo kiosco: `F11` o `Alt+F4` siguen funcionando
    para salir si hace falta.
 
+### Puesto con una TV para la Visualización (p. ej. punteras)
+
+Monitor vertical para el puesto y TV por la segunda salida HDMI con la
+Visualización. Que no haya que colocarla a mano cada vez lo hace
+`_scripts_utiles\visualizacion_tv.ps1`:
+
+1. En Windows (`Win + P`): **Extender**. En Configuración de pantalla, el
+   **monitor vertical como pantalla principal** (la app del puesto se abre en
+   la principal).
+2. Copiar `visualizacion_tv.ps1` al PC del puesto y, una vez, sin
+   administrador:
+   `powershell -ExecutionPolicy Bypass -File .\visualizacion_tv.ps1 -Instalar`
+   (con `-Servidor "http://IP:5001"` si el servidor no es `192.168.50.1`).
+3. Desde entonces arranca solo al iniciar sesión, abre la Visualización a
+   pantalla completa en la pantalla horizontal (la TV) y vigila: si la TV se
+   apaga la cierra para que no caiga encima del puesto, y cuando vuelve la
+   reabre en su sitio. Si alguna vez se descoloca, doble clic en el icono
+   **Visualización TV** del escritorio.
+4. Usa un perfil de navegador propio: no toca la ventana de la app del puesto.
+   Registro en `%LOCALAPPDATA%\COJOsw\visualizacion_tv.log`. Para quitarlo:
+   `-Desinstalar`.
+
 ---
 
 ## Notas

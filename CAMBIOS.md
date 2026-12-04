@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.51.1 - 2026-12-04
+- Puestos con TV (como punteras): la Visualización sale sola en la TV a pantalla completa al encender el PC, con los dos bonos uno al lado del otro. Si la TV se apaga no tapa el puesto, y al volver se recoloca sola; si alguna vez se descoloca, doble clic en el icono «Visualizacion TV» del escritorio
+
 ## 1.51.0 - 2026-12-04
 - La copia de PythonAnywhere recibe el avance de los bonos (carros completados, trazabilidad) cada minuto, en vez de cada 15. El resto de datos sigue cada 15 minutos
 - Admin → Datos y copias: la tarjeta de PythonAnywhere dice también cuándo se mandó el último avance
