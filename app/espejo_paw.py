@@ -429,6 +429,7 @@ def recibir(app, config_manager, contenido, fecha_origen='', version_origen=''):
             preparar_db=_apply_migrations)
         if not resultado.get('éxito'):
             return False, resultado.get('mensaje') or 'No se pudo cargar la copia'
+        _volcar_wal(config_manager.db_path, app.logger)
         _json_guardar(os.path.join(app.config['DATA_DIR'], FICHERO_META), {
             'recibida': _ahora(),
             'generada': str(fecha_origen)[:19],
@@ -437,6 +438,17 @@ def recibir(app, config_manager, contenido, fecha_origen='', version_origen=''):
         return True, resultado.get('mensaje')
     finally:
         _RECEPCION.release()
+
+
+def _volcar_wal(db_path, logger):
+    """Pasa al .db lo que la carga dejó en el -wal. Hasta entonces el .db
+    suelto sigue teniendo las páginas de antes (los datos que había, nombres
+    incluidos), y es lo que se lleva quien baje solo ese fichero."""
+    try:
+        with closing(sqlite3.connect(db_path, timeout=10)) as conn:
+            conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    except sqlite3.Error:
+        logger.warning('Copia de planta cargada, pero no se pudo volcar el WAL', exc_info=True)
 
 
 def meta_recibida(app):

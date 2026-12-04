@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.50.1 - 2026-12-04
+- La copia de PythonAnywhere ya no guarda restos de los datos que tenía antes: al recibir cada copia queda solo la nueva
+
 ## 1.50.0 - 2026-12-04
 - La web de pruebas (PythonAnywhere) recibe sola, cada 15 minutos, una copia de los datos de planta para consultas y demostraciones. Los operarios salen solo con su número: sin nombres, tarjetas ni claves. Lo que se cambie allí se pierde en la copia siguiente
 - Admin → Datos y copias: nueva tarjeta «Copia en PythonAnywhere» con cómo fue el último envío y un botón para mandarla en el momento

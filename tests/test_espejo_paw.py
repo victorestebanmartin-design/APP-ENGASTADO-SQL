@@ -138,6 +138,11 @@ def test_paw_carga_la_copia(receptor, client, tmp_path):
     data_dir = receptor.config['DATA_DIR']
     with closing(sqlite3.connect(os.path.join(data_dir, 'engastado.db'))) as c:
         assert c.execute("SELECT nombre FROM operarios WHERE id = 'aaaa1111'").fetchone() == ('Operario 25077',)
+    # El .db suelto (lo que baja deploy.py --backup, sin su -wal) ya es la copia.
+    solo_db = tmp_path / 'solo.db'
+    shutil.copyfile(os.path.join(data_dir, 'engastado.db'), solo_db)
+    with closing(sqlite3.connect(solo_db)) as c:
+        assert c.execute("SELECT nombre FROM operarios WHERE id = 'aaaa1111'").fetchone() == ('Operario 25077',)
     assert os.path.exists(os.path.join(data_dir, 'cortes', 'orden.xlsx'))
     meta = espejo_paw.meta_recibida(receptor)
     assert meta['generada'] == '2026-12-04T10:30:00' and meta['version_planta'] == '1.50.0'
