@@ -2,7 +2,7 @@
 Elementos compartidos por todos los módulos de rutas: el blueprint 'main',
 el acceso a la base de datos y los helpers comunes.
 """
-from flask import Blueprint, jsonify, current_app
+from flask import Blueprint, jsonify, current_app, has_app_context
 from datetime import datetime
 import os
 
@@ -26,14 +26,23 @@ bp = Blueprint('main', __name__)
 
 
 class _DBProxy:
-    """Proxy al objeto DB real, asignado en init_routes().
+    """Proxy al objeto DB de la app que atiende la petición.
 
     Permite que los módulos hagan 'from app.routes.base import db' en el
     momento del import, antes de que la base de datos esté inicializada.
+
+    Dentro de una petición manda la BD de esa app: en el mismo proceso
+    conviven la app de verdad y la del modo demo (app/demo.py), cada una con
+    la suya. Fuera de contexto (hilos sin app_context) se usa la asignada en
+    init_routes(), que es siempre la de verdad.
     """
     _real = None
 
     def __getattr__(self, name):
+        if has_app_context():
+            propia = current_app.extensions.get('db')
+            if propia is not None:
+                return getattr(propia, name)
         if _DBProxy._real is None:
             raise RuntimeError('Base de datos no inicializada (¿falta init_routes?)')
         return getattr(_DBProxy._real, name)

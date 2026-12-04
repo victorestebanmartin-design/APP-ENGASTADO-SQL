@@ -149,6 +149,10 @@ def enviar_a_impresora(pdf, ip, puerto=PUERTO_DEFECTO):
 
 def imprimir_plancha(html, data_dir):
     """Genera el PDF y lo manda a la impresora configurada. Devuelve la IP usada."""
+    from flask import current_app, has_app_context
+    if has_app_context() and current_app.config.get('MODO_DEMO'):
+        # La impresora es de verdad aunque la práctica no: nada sale de la demo.
+        raise ErrorImpresion('En modo práctica no se imprime: la plancha saldría en la impresora de verdad.')
     cfg = leer_config(data_dir)
     if not cfg['ip']:
         raise ErrorImpresion('Todavía no hay impresora configurada.')

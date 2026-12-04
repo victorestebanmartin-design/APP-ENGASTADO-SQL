@@ -745,6 +745,8 @@ def _apply_migrations(db_path):
     from app.embalaje import SQL_MIGRACION as _sql_embalaje, migrar_columnas as _migrar_embalaje
     cur.executescript(_sql_embalaje)
     _migrar_embalaje(cur)
+    from app.formacion import SQL_MIGRACION as _sql_formacion
+    cur.executescript(_sql_formacion)
     conn.commit()
     conn.close()
 
@@ -933,7 +935,15 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def _inyectar_version():
-        return {'version_app': _version_actual()}
+        from flask import has_request_context, request
+        from app.formacion import de_la_pagina
+        return {'version_app': _version_actual(),
+                'modo_demo': bool(app.config.get('MODO_DEMO')),
+                'tutoriales_pagina': de_la_pagina(request.path) if has_request_context() else []}
+
+    # Modo práctica: la gemela con la copia de la planta (ver app/demo.py).
+    from app import demo as _demo
+    _demo.instalar(app)
 
     # Handler global para excepciones no controladas
     @app.errorhandler(Exception)

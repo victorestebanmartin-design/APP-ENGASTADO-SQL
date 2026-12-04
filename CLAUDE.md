@@ -385,3 +385,37 @@ persistente: lo decidió planta. No se cambia con un login activo en el puesto.
   lector se crea con `puesto_id` + `modulo='manguitos_mangueras'`. Por eso el
   sondeo por `?modulo=` (PCs dedicados a manguitos) ignora los logins y avisos
   con puesto: si no, otro PC de manguitos adoptaría el login de MECATRACTION.
+
+## Modo práctica y tutoriales: la copia no puede salirse de la copia
+
+El botón «?» de cada pantalla (`templates/_ayuda_demo.html`, incluido desde
+`_version_badge.html`) abre el tutorial guiado de esa pantalla y deja entrar en
+el **modo práctica**: la misma app sobre una copia de la planta en
+`data/demo/copia_*/` (`app/demo.py`). Se usa para formar operarios y para
+enseñar la app a clientes.
+
+- **Dos apps en el mismo proceso y puerto.** `Despachador` manda a la gemela
+  las peticiones con la cookie `modo_demo`; las placas no llevan cookies y van
+  siempre a la de verdad. Por eso **el proxy `db` sigue a `current_app`**
+  (`app/routes/base.py`) y la gemela no toca `set_db`: un `db` capturado a
+  mano, o un estado global por nombre de bono/puesto, mezclaría las dos.
+- **`repositories.init_db` no puede cerrar la BD global**: cada app cierra
+  sus propias sesiones (`propia`). Cuando el teardown usaba la global, al crear
+  la gemela la real dejó de devolver conexiones y en un minuto se colgó todo
+  (placas y puestos incluidos). Lo vigila `tests/test_demo.py`.
+- **Desde un equipo que no es puesto** (el servidor, un portátil) se elige de
+  qué puesto hacer: cookie `demo_puesto`, que solo lee `_pc_identidad` en la
+  copia. Nunca las cookies del PC: esas las lee también la app de verdad.
+- **Nada que actúe fuera de la copia** (apagar, actualizar, flashear,
+  backups, importar, imprimir) funciona en la gemela: `_BLOQUEADAS` en
+  `app/demo.py` e `impresion_planchas`. Una ruta nueva de ese tipo va a esa
+  lista.
+- **La formación es de verdad**: `formacion_registros` se escribe siempre en
+  la BD real (`FORMACION_DB_PATH`). El nombre se guarda copiado.
+- En práctica no hay lector: «👤 Pasar tarjeta» entra por la misma ruta que la
+  placa (`api_engastado_v3_entrada`), con un lector de mentira en la copia.
+- Los pasos de cada tutorial están en `static/js/tutoriales/<id>.js` y su
+  versión en `app/formacion.py:TUTORIALES`. **Si cambias una pantalla de forma
+  que su tutorial ya no cuadra, arréglalo y sube su versión**: el informe
+  (Admin → Operarios → Formación) marca «versión anterior» a quien lo hizo antes.
+

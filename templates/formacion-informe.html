@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  {% include '_head_pwa.html' %}
+    <title>Formación de operarios</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; background: #e2e8f0; color: #0f172a;
+                     font-family: "Segoe UI", Arial, sans-serif; }
+        .toolbar { position: sticky; top: 0; display: flex; gap: 10px; align-items: center;
+                   padding: 10px 16px; background: #0f172a; color: #f1f5f9; z-index: 5; }
+        .toolbar a, .toolbar button { background: #1e40af; color: #fff; border: 0; border-radius: 6px;
+                   padding: 8px 14px; font-size: 14px; cursor: pointer; text-decoration: none; }
+        .toolbar a.sec { background: #334155; }
+        .toolbar .esp { flex: 1; }
+        .hoja { background: #fff; max-width: 1100px; margin: 18px auto; padding: 28px 32px;
+                box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+        h1 { margin: 0 0 4px; font-size: 22px; }
+        .sub { color: #475569; font-size: 13px; margin-bottom: 18px; }
+        .resumen { display: flex; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+        .resumen div { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 14px; font-size: 13px; }
+        .resumen b { display: block; font-size: 22px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; vertical-align: top; }
+        th { background: #f1f5f9; }
+        td.firma { width: 150px; }
+        .estado { display: inline-block; border-radius: 4px; padding: 1px 7px; font-weight: 600; font-size: 12px; }
+        .al_dia { background: #dcfce7; color: #166534; }
+        .version_anterior { background: #fef3c7; color: #92400e; }
+        .pendiente { background: #fee2e2; color: #991b1b; }
+        .no_aplica { color: #94a3b8; }
+        .det { color: #475569; font-size: 11.5px; margin-top: 3px; }
+        .leyenda { margin-top: 14px; font-size: 12px; color: #475569; line-height: 1.6; }
+        @media print {
+            html, body { background: #fff; }
+            .toolbar, #vbadge-insignia { display: none !important; }
+            .hoja { box-shadow: none; margin: 0; max-width: none; padding: 0; }
+            @page { size: A4 landscape; margin: 12mm; }
+            tr { page-break-inside: avoid; }
+        }
+    </style>
+</head>
+<body>
+{% include '_version_badge.html' %}
+<div class="toolbar">
+    <a class="sec" href="/admin#operarios">← Volver a Admin</a>
+    <span class="esp"></span>
+    <button type="button" onclick="window.print()">🖨️ Imprimir</button>
+</div>
+<div class="hoja">
+    <h1>Formación de operarios en la aplicación</h1>
+    <div class="sub">Operarios en activo y tutoriales guiados que les corresponden según sus módulos.
+        Generado el {{ generado }} · versión de la app {{ version_app }}</div>
+
+    {% set ns = namespace(total=0, al_dia=0, pendientes=0) %}
+    {% for op in operarios %}{% for c in op.cursos %}
+        {% set ns.total = ns.total + 1 %}
+        {% if c.estado == 'al_dia' %}{% set ns.al_dia = ns.al_dia + 1 %}{% endif %}
+        {% if c.estado == 'pendiente' %}{% set ns.pendientes = ns.pendientes + 1 %}{% endif %}
+    {% endfor %}{% endfor %}
+    <div class="resumen">
+        <div><b>{{ operarios|length }}</b>operarios en activo</div>
+        <div><b>{{ ns.al_dia }} / {{ ns.total }}</b>formaciones al día</div>
+        <div><b>{{ ns.pendientes }}</b>pendientes</div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Operario</th>
+                <th>Nº empleado</th>
+                {% for t in tutoriales %}<th>{{ t.titulo }} <span style="font-weight:400;color:#64748b;">(v{{ t.version }})</span></th>{% endfor %}
+                <th>Firma</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for op in operarios %}
+            <tr>
+                <td><strong>{{ op.nombre }}</strong></td>
+                <td>{{ op.numero_empleado or '—' }}</td>
+                {% for t in tutoriales %}
+                    {% set c = (op.cursos | selectattr('tutorial', 'equalto', t.id) | list | first) %}
+                    <td>
+                    {% if not c %}
+                        <span class="no_aplica">No usa este módulo</span>
+                    {% else %}
+                        <span class="estado {{ c.estado }}">{% if c.estado == 'al_dia' %}✔ Al día{% elif c.estado == 'version_anterior' %}Versión anterior{% else %}Pendiente{% endif %}</span>
+                        {% if c.ultimo %}
+                        <div class="det">{{ c.ultimo.fecha[8:10] }}/{{ c.ultimo.fecha[5:7] }}/{{ c.ultimo.fecha[0:4] }}
+                            {{ c.ultimo.fecha[11:16] }}{% if c.ultimo.en_demo %} · en modo práctica{% endif %}{% if c.ultimo.puesto %} · {{ c.ultimo.puesto }}{% endif %}{% if c.veces > 1 %} · {{ c.veces }} veces{% endif %}</div>
+                        {% endif %}
+                    {% endif %}
+                    </td>
+                {% endfor %}
+                <td class="firma"></td>
+            </tr>
+        {% else %}
+            <tr><td colspan="{{ tutoriales|length + 3 }}">No hay operarios en activo.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="leyenda">
+        <strong>Al día</strong>: ha completado el tutorial guiado en su versión actual.
+        <strong>Versión anterior</strong>: lo completó, pero la pantalla ha cambiado desde entonces y conviene repetirlo.
+        <strong>Pendiente</strong>: todavía no lo ha hecho.
+        «En modo práctica» quiere decir que lo hizo en la copia de prácticas, con datos que no afectan a la producción.
+    </div>
+</div>
+</body>
+</html>

@@ -6,6 +6,11 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.49.0 - 2026-12-04
+- Nuevo botón «?» abajo a la izquierda: abre un tutorial guiado que va señalando cada botón de la pantalla y explicando qué hace (de momento, Engastado)
+- Modo práctica: una copia de la planta para aprender o enseñar la app sin tocar la producción. Mientras estás dentro se ve una cinta amarilla arriba, y la tarjeta se «pasa» con un botón. Desde el servidor o un portátil se elige de qué puesto hacer
+- Admin → Operarios → Formación: informe imprimible de quién ha hecho cada tutorial y cuándo, para enseñarlo en auditorías y visitas de clientes
+
 ## 1.48.0 - 2026-12-04
 - Etiquetas: cada serie (mazo bornas, mazo central…) sale con una sola etiqueta, sin las sub-etiquetas 1.01, 1.02… por cable. Solo lleva sub-etiquetas si mezcla secciones, una por sección
 - Manguitos: antes del guiado, el reetiquetado dice para cada serie de qué paquete de la cortadora (cable y elemento) sacar cada marca para juntarlas bajo su etiqueta

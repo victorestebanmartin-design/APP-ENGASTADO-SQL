@@ -1,0 +1,176 @@
+{# Botón «?» (tutoriales y modo práctica) y, en el modo práctica, la cinta que
+   lo dice. Va incluido desde _version_badge.html, que está en todas las
+   pantallas. Prefijo ayuda-/demo- y estilos en línea: no depende de la hoja
+   de estilos de cada pantalla.
+
+   La cinta va por encima de todo, también del tutorial: en práctica, el
+   «Pasar tarjeta» tiene que poderse pulsar con el tutorial abierto.
+   Ver app/demo.py y static/js/shared/tutorial.js.
+
+   El «?» va abajo a la IZQUIERDA y por encima de las ventanas de las
+   pantallas (z-index 10050): abajo a la derecha lo tapaban el botón ⇄ de
+   /login y la ventana «Identifícate» de /v3, justo donde empieza el tutorial. #}
+{% if modo_demo %}
+<div id="demo-marco" aria-hidden="true"
+     style="position:fixed;inset:0;border:5px solid #f59e0b;pointer-events:none;z-index:2147483005;"></div>
+<div id="demo-cinta" role="status"
+     style="position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483010;
+            background:repeating-linear-gradient(135deg,#facc15 0 14px,#fbbf24 14px 28px);color:#1c1917;
+            border-radius:0 0 12px 12px;padding:5px 8px 6px 14px;display:flex;gap:8px;align-items:center;
+            font:600 14px/1.2 system-ui,-apple-system,'Segoe UI',sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.3);
+            max-width:96vw;flex-wrap:wrap;justify-content:center;">
+  <span>🎓 MODO PRÁCTICA · lo que hagas aquí no cuenta</span>
+  <button type="button" id="demo-tarjeta-btn"
+          style="border:0;border-radius:7px;padding:5px 10px;background:#1c1917;color:#fde68a;font-weight:700;cursor:pointer;font-size:13px;">👤 Pasar tarjeta</button>
+  <a href="/demo/salir?volver={{ request.path | urlencode }}"
+     style="border-radius:7px;padding:5px 10px;background:#fff;color:#1c1917;font-weight:700;text-decoration:none;font-size:13px;">Salir de práctica</a>
+  <div id="demo-tarjeta-panel" hidden
+       style="position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:6px;background:#fff;color:#0f172a;
+              border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:10px;width:min(320px,92vw);font-weight:400;">
+    <div id="demo-tarjeta-titulo" style="font-weight:700;margin-bottom:6px;">¿Quién pasa la tarjeta?</div>
+    <div style="font-size:12.5px;color:#64748b;margin-bottom:8px;">Hace como si pasaras tu tarjeta por el lector de este puesto.</div>
+    <div id="demo-tarjeta-lista" style="max-height:50vh;overflow-y:auto;display:grid;gap:4px;"></div>
+    <div id="demo-tarjeta-msg" style="margin-top:8px;font-size:13px;"></div>
+  </div>
+</div>
+{% endif %}
+
+<button type="button" id="ayuda-btn" title="Ayuda: tutorial guiado y modo práctica" aria-haspopup="true"
+        style="position:fixed;left:10px;bottom:12px;z-index:10050;width:42px;height:42px;border-radius:50%;
+               border:2px solid #fff;background:#1d4ed8;color:#fff;font:700 20px/1 system-ui,sans-serif;
+               cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.3);opacity:.85;">?</button>
+<div id="ayuda-menu" hidden role="menu"
+     style="position:fixed;left:10px;bottom:62px;z-index:10051;background:#fff;color:#0f172a;border-radius:12px;
+            box-shadow:0 10px 30px rgba(0,0,0,.35);padding:8px;min-width:250px;
+            font:15px/1.3 system-ui,-apple-system,'Segoe UI',sans-serif;">
+  <div style="font-size:12px;font-weight:700;color:#64748b;padding:4px 8px 6px;letter-spacing:.04em;">AYUDA</div>
+  {% for t in tutoriales_pagina %}
+  <button type="button" class="ayuda-opcion" data-tutorial="{{ t }}" role="menuitem">▶ Tutorial guiado de esta pantalla</button>
+  {% else %}
+  <div style="padding:6px 8px;color:#64748b;font-size:13.5px;">Esta pantalla todavía no tiene tutorial guiado.</div>
+  {% endfor %}
+  {% if modo_demo %}
+  <a class="ayuda-opcion" role="menuitem" href="/demo/salir?volver={{ request.path | urlencode }}">🚪 Salir del modo práctica</a>
+  {% else %}
+  <button type="button" class="ayuda-opcion" id="ayuda-demo" role="menuitem">🎓 Practicar sin tocar la producción</button>
+  {% endif %}
+</div>
+<style>
+  .ayuda-opcion { display:block; width:100%; text-align:left; border:0; background:none; padding:10px 8px;
+                  border-radius:8px; font:inherit; color:inherit; cursor:pointer; text-decoration:none; }
+  .ayuda-opcion:hover, .ayuda-opcion:focus { background:#eff6ff; outline:none; }
+  @media print { #ayuda-btn, #ayuda-menu, #demo-cinta, #demo-marco { display:none !important; } }
+</style>
+<script src="{{ url_for('static', filename='js/shared/tutorial.js') }}" defer></script>
+{% for t in tutoriales_pagina %}
+<script src="{{ url_for('static', filename='js/tutoriales/' ~ t ~ '.js') }}" defer></script>
+{% endfor %}
+<script>
+(function () {
+  var btn = document.getElementById('ayuda-btn');
+  var menu = document.getElementById('ayuda-menu');
+  if (!btn || !menu) return;
+  btn.addEventListener('click', function (e) { e.stopPropagation(); menu.hidden = !menu.hidden; });
+  document.addEventListener('click', function (e) { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+  menu.querySelectorAll('[data-tutorial]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      menu.hidden = true;
+      if (!window.Tutorial || !Tutorial.iniciar(b.dataset.tutorial)) alert('El tutorial no ha cargado todavía. Prueba otra vez en un momento.');
+    });
+  });
+  var demo = document.getElementById('ayuda-demo');
+  if (demo) demo.addEventListener('click', function () {
+    if (!confirm('Vas a entrar en el MODO PRÁCTICA.\n\nEs una copia de la planta: lo que hagas no cuenta para la producción. ' +
+                 'Verás una cinta amarilla arriba mientras estés dentro.\n\n¿Entrar?')) return;
+    location.href = '/demo/entrar?volver=' + encodeURIComponent(location.pathname + location.search);
+  });
+
+  // ── Tarjeta simulada (solo en práctica) ──
+  var tbtn = document.getElementById('demo-tarjeta-btn');
+  if (!tbtn) return;
+  var panel = document.getElementById('demo-tarjeta-panel');
+  var lista = document.getElementById('demo-tarjeta-lista');
+  var msg = document.getElementById('demo-tarjeta-msg');
+  function texto(el, t, color) { el.textContent = t; el.style.color = color || ''; }
+  var titulo = document.getElementById('demo-tarjeta-titulo');
+  function boton(textoBoton, alPulsar) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ayuda-opcion';
+    b.style.cssText = 'padding:8px 10px;border:1px solid #e2e8f0;';
+    b.textContent = textoBoton;
+    b.addEventListener('click', alPulsar);
+    lista.appendChild(b);
+    return b;
+  }
+
+  // El servidor o un portátil no son puestos: su «lector» rechazaría a todos.
+  // Primero se elige de qué puesto hacer (solo en práctica, solo este navegador).
+  function elegirPuesto() {
+    titulo.textContent = '¿De qué puesto haces?';
+    texto(msg, 'Este equipo no es un puesto. Elige uno para practicar como si estuvieras en él (no cambia nada del equipo).', '#475569');
+    lista.textContent = 'Cargando…';
+    fetch('/api/demo/puestos').then(function (r) { return r.json(); }).then(function (d) {
+      lista.textContent = '';
+      (d.puestos || []).forEach(function (p) {
+        boton('📍 ' + p.nombre, function () {
+          fetch('/api/demo/puesto', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ puesto_id: p.id }) })
+            .then(function (r) { if (!r.ok) throw new Error(); location.reload(); })
+            .catch(function () { texto(msg, 'No se ha podido elegir el puesto.', '#b91c1c'); });
+        });
+      });
+      if (!lista.children.length) lista.textContent = 'No hay puestos en la copia.';
+    }).catch(function () { lista.textContent = 'No se ha podido cargar la lista.'; });
+  }
+
+  function elegirOperario(puesto) {
+    titulo.textContent = '¿Quién pasa la tarjeta?';
+    texto(msg, '');
+    lista.textContent = 'Cargando…';
+    fetch('/api/demo/operarios').then(function (r) { return r.json(); }).then(function (d) {
+      lista.textContent = '';
+      if (puesto) {
+        var p = boton('📍 Haciendo de ' + puesto + ' · cambiar', elegirPuesto);
+        p.style.cssText += 'font-size:13px;color:#475569;background:#f8fafc;';
+      }
+      (d.operarios || []).forEach(function (nombre) {
+        boton('🪪 ' + nombre, function () { pasar(nombre); });
+      });
+      if (!(d.operarios || []).length) lista.appendChild(document.createTextNode('No hay operarios en la copia.'));
+    }).catch(function () { lista.textContent = 'No se ha podido cargar la lista.'; });
+  }
+
+  tbtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    texto(msg, '');
+    lista.textContent = 'Cargando…';
+    fetch('/api/demo/puestos').then(function (r) { return r.json(); }).then(function (d) {
+      var a = d.actual || {};
+      if (!a.modulo || a.modulo === 'servidor') return elegirPuesto();
+      elegirOperario(d.elegido ? a.puesto_nombre : null);
+    }).catch(function () { elegirOperario(null); });
+  });
+  panel.addEventListener('click', function (e) { e.stopPropagation(); });
+  document.addEventListener('click', function () { panel.hidden = true; });
+  function pasar(nombre) {
+    texto(msg, 'Pasando tarjeta…', '#475569');
+    fetch('/api/demo/tarjeta', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                 body: JSON.stringify({ operario: nombre }) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (res) {
+        if (res.ok && res.d.success) {
+          texto(msg, '✅ Tarjeta de ' + nombre + ' leída. La pantalla entra en unos segundos.', '#166534');
+          setTimeout(function () { panel.hidden = true; }, 1800);
+        } else if (res.d.elegir_puesto) {
+          elegirPuesto();
+        } else {
+          texto(msg, '⛔ ' + (res.d.error || res.d.message || 'Rechazada') + (res.d.consejo ? ' — ' + res.d.consejo : ''), '#b91c1c');
+        }
+      })
+      .catch(function () { texto(msg, 'Sin conexión con el servidor.', '#b91c1c'); });
+  }
+})();
+</script>

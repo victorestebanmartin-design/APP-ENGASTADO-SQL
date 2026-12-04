@@ -20,6 +20,8 @@ logs/
 # Datos de runtime generados por la app (prevalece la versión del servidor)
 data/progreso_bono_*.json
 data/progreso_bonos_borrados/
+# Copia de la planta del modo practica (app/demo.py)
+data/demo/
 data/esp32_current*.json
 data/engastado.db
 data/*.db

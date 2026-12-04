@@ -450,3 +450,42 @@ function quitarTagOperario(id) {
 
 adminAlAbrir('operarios', cargarOperariosAdmin);
 adminAlAbrir('operarios', cargarLoginsAdmin);
+
+// ──────────────────────────────────────────────────────────────
+//  FORMACIÓN Y MODO PRÁCTICA (ver app/demo.py y app/formacion.py)
+// ──────────────────────────────────────────────────────────────
+function _fechaCopiaDemo(copia) {
+    if (!copia) return 'Copia del modo práctica: todavía no se ha hecho ninguna (se hará al entrar por primera vez).';
+    const f = new Date(copia.fecha);
+    return 'Copia del modo práctica hecha el ' + f.toLocaleDateString('es-ES') + ' a las ' +
+        f.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) +
+        '. Lo que se practica se queda en ella hasta que se rehace.';
+}
+
+function cargarEstadoDemo() {
+    const info = document.getElementById('demo-copia-info');
+    if (!info) return;
+    fetch('/api/demo/estado').then(r => r.json())
+        .then(d => { info.textContent = _fechaCopiaDemo(d.copia); })
+        .catch(() => { info.textContent = 'No se ha podido saber de cuándo es la copia del modo práctica.'; });
+}
+
+async function reiniciarCopiaDemo(boton) {
+    if (!confirm('¿Rehacer la copia del modo práctica con los datos de ahora?\n\n' +
+                 'Se pierde lo que se haya practicado en ella. La producción no se toca.')) return;
+    boton.disabled = true;
+    mostrarMensaje('demo-copia-msg', 'Copiando la planta…', 'info');
+    try {
+        const r = await fetch('/api/demo/reiniciar', { method: 'POST' });
+        const d = await r.json();
+        if (!r.ok || !d.success) throw new Error(d.error || d.message || 'No se pudo rehacer la copia');
+        document.getElementById('demo-copia-info').textContent = _fechaCopiaDemo(d.copia);
+        mostrarMensaje('demo-copia-msg', 'Copia rehecha: el modo práctica ya tiene los datos de ahora.', 'success');
+    } catch (e) {
+        mostrarMensaje('demo-copia-msg', e.message, 'error');
+    } finally {
+        boton.disabled = false;
+    }
+}
+
+cargarEstadoDemo();

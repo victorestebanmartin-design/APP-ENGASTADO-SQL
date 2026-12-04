@@ -173,10 +173,27 @@
                         <div id="op-msg" style="margin-top:8px;font-size:0.88em;display:none;"></div>
                     </div>
                     <div class="card">
-                        <h2>📋 Todos los operarios</h2>
-                        <div id="op-lista-container">
+                        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                            <h2 style="margin:0;flex:1;">📋 Todos los operarios</h2>
+                            <a href="/admin/formacion" target="_blank" class="btn-secondary"
+                               style="text-decoration:none;" title="Quién ha hecho cada tutorial guiado, para enseñar o imprimir">🎓 Formación</a>
+                        </div>
+                        <div id="op-lista-container" style="margin-top:12px;">
                             <p class="instruccion">Cargando...</p>
                         </div>
+                    </div>
+                    <div class="card">
+                        <h2>🎓 Formación y modo práctica</h2>
+                        <p class="instruccion">El botón <strong>?</strong> de cada pantalla abre su tutorial guiado y deja entrar en el
+                            <strong>modo práctica</strong>: una copia de la planta donde se puede trabajar sin tocar la producción
+                            (para aprender o para enseñar la app). Cada tutorial terminado queda apuntado en el informe de formación.</p>
+                        <p class="instruccion" id="demo-copia-info">Copia del modo práctica: comprobando…</p>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                            <a href="/admin/formacion" target="_blank" class="btn-primary" style="text-decoration:none;">🎓 Informe de formación</a>
+                            <button class="btn-secondary" onclick="location.href='/demo/entrar?volver=/v3'">▶ Entrar en modo práctica</button>
+                            <button class="btn-secondary" onclick="reiniciarCopiaDemo(this)">🔄 Rehacer la copia con los datos de hoy</button>
+                        </div>
+                        <div id="demo-copia-msg" class="mensaje hidden" style="margin-top:10px;"></div>
                     </div>
                     <div class="card">
                         <h2>🟢 Dentro del módulo ahora</h2>

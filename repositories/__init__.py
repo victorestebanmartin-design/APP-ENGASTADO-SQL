@@ -70,7 +70,14 @@ def init_db(app):
             """Cerrar sesión"""
             self.session.remove()
     
-    db = DB(engine, Session)
+    # La de ESTA app. El teardown de abajo cierra la suya, no la global: en el
+    # mismo proceso conviven la app de verdad y la del modo práctica
+    # (app/demo.py), y si la de verdad cerrara las sesiones de la otra, las
+    # suyas no se devolverían nunca al pool y en un minuto se quedaría sin
+    # conexiones (le pasó el 2026-12-04: placas y puestos colgados).
+    propia = DB(engine, Session)
+    if not app.config.get('MODO_DEMO'):
+        db = propia
 
     # Crear tabla cable_colores si no existe (instalaciones antiguas)
     from sqlalchemy import text as _text
@@ -137,7 +144,7 @@ def init_db(app):
     # Registrar teardown para cerrar sesiones
     @app.teardown_appcontext
     def shutdown_session(exception=None):
-        db.close_session()
-    
-    return db
+        propia.close_session()
+
+    return propia
 

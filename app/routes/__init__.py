@@ -10,7 +10,10 @@ from app.routes.base import bp, set_db
 
 def init_routes(app):
     """Inicializar rutas con la instancia de DB y registrar el blueprint en esta app"""
-    set_db(app.extensions['db'])
+    # La app del modo demo no se queda con el proxy global: fuera de una
+    # petición (hilos), la BD por defecto tiene que seguir siendo la real.
+    if not app.config.get('MODO_DEMO'):
+        set_db(app.extensions['db'])
 
     # Importar los módulos registra sus rutas en el blueprint compartido
     from app.routes import (  # noqa: F401
@@ -40,6 +43,8 @@ def init_routes(app):
         pantalla_p4,
         ensayos,
         embalaje,
+        formacion,
+        demo,
     )
 
     app.register_blueprint(bp)

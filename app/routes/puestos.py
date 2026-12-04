@@ -220,9 +220,20 @@ def _pc_identidad():
 
     Prioridad: IP fija del puesto (override manual del admin) -> pc_equipos
     (anotado al configurar el PC) -> cookies.
+
+    En el modo práctica manda antes el puesto que se eligió para practicar
+    desde un equipo que no es puesto (servidor, portátil): ver
+    app/routes/demo.py:COOKIE_PUESTO_DEMO. Solo existe en la copia.
     """
     repo = PuestoRepository(db)
     ip = _ip_cliente()
+
+    if current_app.config.get('MODO_DEMO'):
+        from app.routes.demo import COOKIE_PUESTO_DEMO
+        puesto_demo = (request.cookies.get(COOKIE_PUESTO_DEMO) or '').strip()
+        puesto = repo.obtener_puesto(puesto_demo) if puesto_demo else None
+        if puesto:
+            return modo_del_puesto(puesto), puesto['id'], puesto['nombre']
 
     # 1. IP fija asignada a mano a un puesto desde Gestion de Puestos.
     if ip:
