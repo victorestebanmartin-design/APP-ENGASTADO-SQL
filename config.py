@@ -322,7 +322,22 @@ class Config:
     # (p. ej. E:\CopiasCOJOsw). Lo normal es indicarla en Admin → Sistema;
     # si se pone aquí, manda sobre lo de Admin. Vacío = solo en el servidor.
     AUTO_BACKUP_DESTINO = os.environ.get('AUTO_BACKUP_DESTINO', '').strip()
-    
+
+    # =====================================================
+    # COPIA ANONIMIZADA EN PYTHONANYWHERE (app/espejo_paw.py)
+    # =====================================================
+    # El servidor de planta manda cada tantos minutos una copia de sus datos,
+    # con los operarios cambiados por su número, a la web de PythonAnywhere,
+    # para consultas y demostraciones. 0 = no se manda. Hace falta además
+    # DEPLOY_SECRET en el .env (el mismo que usa deploy.py).
+    ESPEJO_PAW_MINUTOS = os.environ.get('ESPEJO_PAW_MINUTOS', '15')
+    ESPEJO_PAW_URL = os.environ.get('ESPEJO_PAW_URL', '').strip() or (
+        'https://%s/api/internal/espejo-recibir' % os.environ['PA_DOMAIN'].strip()
+        if os.environ.get('PA_DOMAIN', '').strip() else '')
+    # Solo en PythonAnywhere: esta instalación ES la copia y acepta que se le
+    # sustituyan los datos. Nunca en el servidor de planta.
+    ESPEJO_RECEPTOR = os.environ.get('ESPEJO_RECEPTOR', '').strip().lower() in ('1', 'true', 'si', 'sí')
+
     @staticmethod
     def init_app(app):
         """Inicialización adicional de la app"""

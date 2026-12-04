@@ -6,6 +6,10 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.50.0 - 2026-12-04
+- La web de pruebas (PythonAnywhere) recibe sola, cada 15 minutos, una copia de los datos de planta para consultas y demostraciones. Los operarios salen solo con su número: sin nombres, tarjetas ni claves. Lo que se cambie allí se pierde en la copia siguiente
+- Admin → Datos y copias: nueva tarjeta «Copia en PythonAnywhere» con cómo fue el último envío y un botón para mandarla en el momento
+
 ## 1.49.0 - 2026-12-04
 - Nuevo botón «?» abajo a la izquierda: abre un tutorial guiado que va señalando cada botón de la pantalla y explicando qué hace (de momento, Engastado)
 - Modo práctica: una copia de la planta para aprender o enseñar la app sin tocar la producción. Mientras estás dentro se ve una cinta amarilla arriba, y la tarjeta se «pasa» con un botón. Desde el servidor o un portátil se elige de qué puesto hacer

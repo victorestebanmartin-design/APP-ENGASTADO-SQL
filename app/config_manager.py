@@ -166,8 +166,16 @@ class ConfigManager:
         finally:
             self.db.engine.dispose()
 
-    def importar_db(self, contenido_zip, incluir_excels=True):
-        """Valida en staging, respalda y restaura el conjunto con rollback ante errores."""
+    def importar_db(self, contenido_zip, incluir_excels=True, guardar_respaldo=True,
+                    preparar_db=None):
+        """Valida en staging, respalda y restaura el conjunto con rollback ante errores.
+
+        ``guardar_respaldo=False`` no deja el ZIP de respaldo en data/ (la
+        marcha atrás sigue teniéndolo en memoria): lo usa la copia de
+        PythonAnywhere, que se sustituye cada pocos minutos y llenaría el
+        disco. ``preparar_db(ruta)`` se aplica a la BD recibida antes de
+        validarla (allí, las migraciones si la copia viene de una versión
+        anterior)."""
         respaldo = None
         try:
             with tempfile.TemporaryDirectory(prefix='cojosw_import_') as tmp:
@@ -186,6 +194,8 @@ class ConfigManager:
                         raise ValueError('El ZIP debe contener exactamente una base de datos')
                     nueva_db = staging / 'nueva.db'
                     nueva_db.write_bytes(zf.read(dbs[0]))
+                    if preparar_db:
+                        preparar_db(str(nueva_db))
                     conteos = self._validar_db(str(nueva_db))
                     completos = False
                     if 'manifest.json' in nombres:
@@ -209,8 +219,9 @@ class ConfigManager:
                             archivos[n] = contenido
                 # Validación completa ANTES de tocar datos locales.
                 respaldo_bytes, _ = self.exportar_completo()
-                respaldo = 'engastado_backup_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f') + '.zip'
-                Path(self.data_dir, respaldo).write_bytes(respaldo_bytes)
+                if guardar_respaldo:
+                    respaldo = 'engastado_backup_' + datetime.now().strftime('%Y%m%d_%H%M%S_%f') + '.zip'
+                    Path(self.data_dir, respaldo).write_bytes(respaldo_bytes)
                 anteriores = {}
                 afectados = set(archivos)
                 # Una copia completa representa también la ausencia de progreso.
@@ -244,7 +255,8 @@ class ConfigManager:
                     raise
                 excels = sum(n.startswith('cortes/') for n in archivos)
                 aviso = '' if completos else ' Copia antigua o solo BD: no garantiza restaurar el avance.'
-                return {'éxito': True, 'mensaje': f'BD restaurada ({len(conteos)} tablas), {excels} Excel. Respaldo: {respaldo}.' + aviso,
+                return {'éxito': True, 'mensaje': f'BD restaurada ({len(conteos)} tablas), {excels} Excel.'
+                        + (f' Respaldo: {respaldo}.' if respaldo else '') + aviso,
                         'tablas': conteos, 'excels': excels, 'backup': respaldo}
         except Exception as e:
             return {'éxito': False, 'mensaje': f'No se pudo importar: {e}' +

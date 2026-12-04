@@ -58,7 +58,7 @@ _NO_COPIAR = {'impresora.json', 'server.pid', 'backup_auto_estado.json'}
 _BLOQUEADAS = (
     '/api/actualizar_sistema', '/api/apagar_servidor', '/api/reiniciar_servidor',
     '/api/internal/', '/api/exportar/', '/api/importar/', '/api/backups',
-    '/api/sistema/copia_auto', '/api/hotspot/', '/api/pantalla_p4/grabar',
+    '/api/sistema/copia_auto', '/api/sistema/espejo_paw', '/api/hotspot/', '/api/pantalla_p4/grabar',
     '/api/esp32/flash_usb', '/api/esp32/rfid/flash_usb', '/api/esp32/grabar_micropython',
     '/api/esp32/drivers/', '/api/demo/reiniciar',
 )

@@ -1359,6 +1359,77 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 // ============================================================================
+// COPIA EN PYTHONANYWHERE — anonimizada, para consultas (app/espejo_paw.py)
+// ============================================================================
+
+function _pintarEspejoPaw(d) {
+    const cont = document.getElementById('espejo-paw-estado');
+    const boton = document.getElementById('espejo-paw-ahora');
+    if (!cont) return;
+    if (boton) boton.disabled = !d.activa;
+    const u = d.ultimo;
+    const web = d.web ? `<a href="${_dispEsc(d.web)}" target="_blank" rel="noopener">${_dispEsc(d.web)}</a>` : '—';
+    let linea;
+    if (!u) linea = '<li><strong>Último envío:</strong> todavía ninguno</li>';
+    else {
+        const ultimaOk = (!u.ok && u.ultima_ok) ? ` · último bueno: ${_dispEsc(_copiaFecha(u.ultima_ok))}` : '';
+        const tam = (u.ok && u.kb) ? ` (${_dispEsc(u.kb)} KB)` : '';
+        linea = `<li><strong>Último envío:</strong> ${u.ok ? '✅' : '⚠️'} ${_dispEsc(_copiaFecha(u.fecha))} — ${_dispEsc(u.detalle)}${tam}${ultimaOk}</li>`;
+    }
+    cont.innerHTML = `
+        <ul style="margin:0 0 0 18px;line-height:1.7;">
+            <li><strong>Web:</strong> ${web}</li>
+            ${d.activa ? `<li>Cada ${_dispEsc(d.cada_minutos)} min, solo si algo ha cambiado.</li>` : ''}
+            ${linea}
+        </ul>
+        ${d.motivo ? `<p class="instruccion" style="margin-top:8px;">${_dispEsc(d.motivo)}</p>` : ''}`;
+}
+
+function _espejoMsg(texto, tipo) {
+    const el = document.getElementById('espejo-paw-msg');
+    if (!el) return;
+    el.className = 'mensaje ' + tipo;
+    el.textContent = texto;
+    el.classList.toggle('hidden', !texto);
+}
+
+async function cargarEspejoPaw() {
+    try {
+        const r = await fetch('/api/sistema/espejo_paw');
+        const d = await r.json();
+        if (d.success) _pintarEspejoPaw(d);
+        else _espejoMsg(d.message || 'No se pudo leer el estado.', 'error');
+    } catch (e) {
+        _espejoMsg('No se pudo leer el estado: ' + e.message, 'error');
+    }
+}
+
+adminAlAbrir('datos', cargarEspejoPaw);
+document.addEventListener('DOMContentLoaded', function () {
+    const boton = document.getElementById('espejo-paw-ahora');
+    if (!boton) return;
+    boton.addEventListener('click', async function () {
+        _espejoMsg('⏳ Preparando y mandando la copia… puede tardar un minuto.', 'info');
+        boton.disabled = true;
+        try {
+            const r = await fetch('/api/sistema/espejo_paw/ahora', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+            });
+            const d = await r.json();
+            if (!d.success) { _espejoMsg(d.message || 'No se pudo.', 'error'); return; }
+            _pintarEspejoPaw(d);
+            const u = d.ultimo || {};
+            _espejoMsg(u.ok ? '✓ Copia mandada.' : ('No se pudo: ' + (u.detalle || '')), u.ok ? 'success' : 'error');
+        } catch (e) {
+            _espejoMsg('Error: ' + e.message, 'error');
+        } finally {
+            boton.disabled = false;
+        }
+    });
+});
+
+
+// ============================================================================
 // DISPLAY CARRO — pantallas ESP32 asignadas a carros
 // ============================================================================
 

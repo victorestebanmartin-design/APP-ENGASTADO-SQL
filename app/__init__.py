@@ -937,8 +937,10 @@ def create_app(config_class=Config):
     def _inyectar_version():
         from flask import has_request_context, request
         from app.formacion import de_la_pagina
+        from app.espejo_paw import meta_recibida
         return {'version_app': _version_actual(),
                 'modo_demo': bool(app.config.get('MODO_DEMO')),
+                'espejo_paw': meta_recibida(app),
                 'tutoriales_pagina': de_la_pagina(request.path) if has_request_context() else []}
 
     # Modo práctica: la gemela con la copia de la planta (ver app/demo.py).

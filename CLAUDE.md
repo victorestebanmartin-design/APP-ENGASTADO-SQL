@@ -362,6 +362,33 @@ si hay carpeta de disco externo (Admin → Sistema, o `AUTO_BACKUP_DESTINO` en e
   `manguitos`) va en la copia: sin ello restaurar no devuelve la planta a como
   estaba. Si añades otra carpeta de datos a `data/`, añádela a `_CARPETAS`.
 
+## Copia anonimizada en PythonAnywhere: planta envía, PAW recibe
+
+`app/espejo_paw.py`: cada `ESPEJO_PAW_MINUTOS` (15; 0 = nunca) el servidor de
+planta manda a PAW sus datos (BD, progreso de bonos, Excel, PDF, manguitos)
+para consultas y demostraciones. Arranca desde `run_sql.py`, como
+`backup_auto`: no corre en tests ni en `wsgi.py`.
+
+- **Anonimizar es la condición, no un extra.** Cada operario pasa a «Operario
+  <nº empleado>» (sin número, «Operario ID <4 primeros del id>») en su ficha
+  y en todas las copias del nombre (`COLUMNAS_NOMBRE`, y en texto libre tal
+  cual, en MAYÚSCULAS y palabra a palabra); tarjetas y claves fuera; después
+  `VACUUM`. Si añades una columna que guarde copiado un nombre, va a
+  `COLUMNAS_NOMBRE`. Lo vigila `tests/test_espejo_paw.py`, que busca los
+  nombres en bruto en todo el ZIP.
+- **Se anonimiza la copia, nunca la BD de planta.** Los triggers (los de
+  `ensayos_traccion`, solo inserciones) se quitan en la copia mientras tanto
+  y se vuelven a crear tal cual.
+- **Solo recibe quien tiene `ESPEJO_RECEPTOR=1`** (el `.env` de PAW). Planta
+  tiene el mismo `DEPLOY_SECRET`: sin esa marca, `/api/internal/espejo-recibir`
+  responde 403 aunque el token valga.
+- PAW carga con `ConfigManager.importar_db(guardar_respaldo=False,
+  preparar_db=_apply_migrations)`: la misma sustitución segura que Admin, sin
+  dejar un ZIP por copia en su disco, y migrando si planta va por detrás.
+- Como la copia al disco externo: sin internet o con PAW caído se avisa en
+  Admin → Datos y copias y nada más. Solo se manda si ha cambiado algo.
+- Lo que se cambie en PAW se pierde en la copia siguiente: allí no se trabaja.
+
 ## Órdenes con el número repetido
 
 El bono se monta por **número** de orden, así que dos órdenes con el mismo

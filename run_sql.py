@@ -150,6 +150,13 @@ if __name__ == '__main__':
     except Exception as _e:
         print(f"Backup automatico no arrancado: {_e}")
 
+    # Copia anonimizada a PythonAnywhere, para consultas (app/espejo_paw.py).
+    try:
+        from app.espejo_paw import arrancar as arrancar_espejo
+        arrancar_espejo(app)
+    except Exception as _e:
+        print(f"Copia a PythonAnywhere no arrancada: {_e}")
+
     print(f"\nEntorno: {'development' if app.debug else 'production'}")
     print(f"Suspension del PC: {'evitada' if despierto else 'SIN evitar'} -> {detalle_reposo}")
     print(f"Base de datos: SQLite -> {Config.DB_PATH}")

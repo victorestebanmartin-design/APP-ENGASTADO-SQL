@@ -3829,6 +3829,59 @@ def deploy_pull():
         return error_interno(e, 'Error al sincronizar con GitHub', clave='error')
 
 
+# ==================== COPIA ANONIMIZADA EN PAW (app/espejo_paw.py) ====================
+
+@bp.route('/api/internal/espejo-recibir', methods=['POST'])
+def espejo_recibir():
+    """PAW recibe la copia anonimizada de planta y sustituye sus datos con ella.
+
+    Solo si esta instalación es receptora (ESPEJO_RECEPTOR=1): el servidor de
+    planta tiene el mismo token de despliegue y nunca debe dejarse sustituir."""
+    token = request.headers.get('X-Deploy-Token', '')
+    expected = _deploy_token()
+    if not expected or not hmac.compare_digest(token.encode('utf-8'), expected.encode('utf-8')):
+        return jsonify({'success': False, 'message': 'unauthorized'}), 401
+    if not current_app.config.get('ESPEJO_RECEPTOR'):
+        return jsonify({'success': False,
+                        'message': 'Esta instalación no es la copia: falta ESPEJO_RECEPTOR=1 en su .env.'}), 403
+    try:
+        from app.espejo_paw import recibir
+        ok, mensaje = recibir(current_app, _config_manager(), request.get_data(),
+                              request.headers.get('X-Espejo-Fecha', ''),
+                              request.headers.get('X-Espejo-Version', ''))
+        return jsonify({'success': ok, 'message': mensaje}), (200 if ok else 422)
+    except Exception as e:
+        return error_interno(e, 'Error al cargar la copia de planta')
+
+
+@bp.route('/api/sistema/espejo_paw', methods=['GET'])
+@requiere_pin_admin
+def api_espejo_paw_estado():
+    """Cómo fue el último envío de la copia anonimizada a PythonAnywhere."""
+    try:
+        from app.espejo_paw import resumen_estado
+        return jsonify({'success': True, **resumen_estado(current_app)})
+    except Exception as e:
+        return error_interno(e, 'Error al leer el estado de la copia a PythonAnywhere')
+
+
+@bp.route('/api/sistema/espejo_paw/ahora', methods=['POST'])
+@requiere_pin_admin
+def api_espejo_paw_ahora():
+    """Manda la copia a PythonAnywhere en el momento, aunque no haya cambios."""
+    try:
+        from app.espejo_paw import hacer_ronda, motivo_desactivado, resumen_estado
+        motivo = motivo_desactivado(current_app)
+        if motivo:
+            return jsonify({'success': False, 'message': motivo}), 400
+        if hacer_ronda(current_app, forzar=True) is None:
+            return jsonify({'success': False,
+                            'message': 'Ya se está mandando una copia. Espera un momento.'}), 409
+        return jsonify({'success': True, **resumen_estado(current_app)})
+    except Exception as e:
+        return error_interno(e, 'Error al mandar la copia a PythonAnywhere')
+
+
 # ==================== EXPORTAR / IMPORTAR CONFIGURACIÓN ====================
 
 def _config_manager():
