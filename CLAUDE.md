@@ -388,6 +388,13 @@ para consultas y demostraciones. Arranca desde `run_sql.py`, como
 - Como la copia al disco externo: sin internet o con PAW caído se avisa en
   Admin → Datos y copias y nada más. Solo se manda si ha cambiado algo.
 - Lo que se cambie en PAW se pierde en la copia siguiente: allí no se trabaja.
+- **El avance de los bonos va aparte y más a menudo** (`ESPEJO_PAW_PROGRESO_SEGUNDOS`,
+  60; ruta `/api/internal/espejo-progreso`): solo los `progreso_bono_*.json` que
+  han cambiado, mirando antes su fecha. Se leen con el candado de su bono
+  (`_obtener_lock_progreso`): en Windows, tener el fichero abierto cuando la
+  app lo sustituye le hace reintentar el guardado. Completa y avance van en
+  el mismo hilo y bajo `_RONDA`: una copia completa más vieja no puede llegar
+  después de un avance más nuevo y pisarlo.
 
 ## Órdenes con el número repetido
 

@@ -331,6 +331,10 @@ class Config:
     # para consultas y demostraciones. 0 = no se manda. Hace falta además
     # DEPLOY_SECRET en el .env (el mismo que usa deploy.py).
     ESPEJO_PAW_MINUTOS = os.environ.get('ESPEJO_PAW_MINUTOS', '15')
+    # Entre copia y copia, el avance de los bonos (lo que más cambia y lo que
+    # pide la trazabilidad) se manda solo, cada tantos segundos y solo el de
+    # los bonos que han cambiado. 0 = solo con la copia completa.
+    ESPEJO_PAW_PROGRESO_SEGUNDOS = os.environ.get('ESPEJO_PAW_PROGRESO_SEGUNDOS', '60')
     ESPEJO_PAW_URL = os.environ.get('ESPEJO_PAW_URL', '').strip() or (
         'https://%s/api/internal/espejo-recibir' % os.environ['PA_DOMAIN'].strip()
         if os.environ.get('PA_DOMAIN', '').strip() else '')

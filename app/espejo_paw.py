@@ -46,6 +46,7 @@ from app.estado_json import cargar as _json_cargar, guardar as _json_guardar
 
 FICHERO_ESTADO = 'espejo_paw_estado.json'   # en planta: cómo fue el último envío
 FICHERO_META = 'espejo_paw_meta.json'       # en PAW: de cuándo es la copia
+FICHERO_PROGRESO = 'espejo_paw_progreso.json'  # en planta: qué avance tiene ya PAW
 
 # Columnas que guardan copiado el nombre de una persona. Lo que haya en ellas
 # y no sea de un operario actual (uno dado de baja) se tapa igual.
@@ -65,8 +66,17 @@ _TIMEOUT_ENVIO_S = 180
 # Pausa antes del primer envío: que el servidor se asiente al arrancar.
 ESPERA_ARRANQUE_S = 180
 
+# Una sola ronda a la vez, completa o de avance: así una copia completa
+# preparada antes nunca llega después de un avance más nuevo y lo pisa.
 _RONDA = threading.Lock()
 _RECEPCION = threading.Lock()
+
+# Avance ya mirado: {fichero: (mtime, tamaño)}. Solo se vuelve a leer el que
+# cambia; la mayoría de las rondas no abren ningún fichero.
+_VISTOS = {}
+# Última ronda de avance sin nada que mandar (solo en memoria: escribir el
+# estado cada minuto para decir «sin cambios» sería gastar disco por nada).
+_ULTIMA_COMPROBACION = {}
 
 
 # ── Configuración ───────────────────────────────────────────────────────────
@@ -76,6 +86,19 @@ def _minutos(app):
         return float(app.config.get('ESPEJO_PAW_MINUTOS', 15) or 0)
     except (TypeError, ValueError):
         return 15.0
+
+
+def _segundos_progreso(app):
+    """Cada cuánto se manda solo el avance de los bonos. 0 = solo con la
+    copia completa."""
+    try:
+        return max(0.0, float(app.config.get('ESPEJO_PAW_PROGRESO_SEGUNDOS', 60) or 0))
+    except (TypeError, ValueError):
+        return 60.0
+
+
+def _url_progreso(app):
+    return (app.config.get('ESPEJO_PAW_URL') or '').replace('/espejo-recibir', '/espejo-progreso')
 
 
 def _token():
@@ -231,6 +254,25 @@ def anonimizar_json(obj, mapa, _reemp=None):
     return obj
 
 
+def _progreso_anonimizado(nombre, datos, mapa, reemplazos):
+    """(nombre de fichero, bytes) del avance de un bono, ya anonimizado. El
+    mismo para la copia completa y para la de solo avance: así sus huellas
+    se pueden comparar."""
+    # El progreso va por nombre de bono, y el bono también se tapa en la BD:
+    # el fichero se renombra igual para que sigan casando.
+    return (_tapar_texto(nombre, reemplazos),
+            json.dumps(anonimizar_json(datos, mapa, reemplazos),
+                       ensure_ascii=False, indent=1).encode('utf-8'))
+
+
+def _es_progreso(nombre):
+    return nombre.startswith('progreso_bono_') and nombre.endswith('.json') and '/' not in nombre
+
+
+def _huella(contenido):
+    return hashlib.sha256(contenido).hexdigest()
+
+
 # ── Paquete ─────────────────────────────────────────────────────────────────
 
 def preparar_paquete(data_dir):
@@ -265,11 +307,8 @@ def preparar_paquete(data_dir):
         if nombre.endswith('.json'):
             with open(ruta, encoding='utf-8') as f:
                 datos = json.load(f)
-            # El progreso va por nombre de bono, y el bono también se tapa
-            # en la BD: el fichero se renombra igual para que sigan casando.
-            nombre = _tapar_texto(nombre, reemplazos)
-            entradas[nombre] = json.dumps(anonimizar_json(datos, mapa, reemplazos),
-                                          ensure_ascii=False, indent=1).encode('utf-8')
+            nombre, contenido = _progreso_anonimizado(nombre, datos, mapa, reemplazos)
+            entradas[nombre] = contenido
         else:
             with open(ruta, 'rb') as f:
                 entradas[nombre] = f.read()
@@ -369,9 +408,137 @@ def hacer_ronda(app, forzar=False):
         if ok:
             estado.update(ultima_ok=fecha, huella=huella, kb=len(contenido) // 1024)
             app.logger.info('Copia a PythonAnywhere: enviada (%d KB)', len(contenido) // 1024)
+            # PAW tiene ahora el avance de este paquete: lo que cambie a partir
+            # de aquí lo manda la ronda de avance.
+            _apuntar_progreso_de_paquete(data_dir, contenido)
         else:
             app.logger.warning('Copia a PythonAnywhere: %s', detalle)
         _json_guardar(ruta_estado, estado)
+        return estado
+    finally:
+        _RONDA.release()
+
+
+# ── Solo el avance de los bonos, más a menudo ───────────────────────────────
+
+def _apuntar_progreso_de_paquete(data_dir, contenido):
+    """Tras una copia completa buena: el avance que tiene PAW es el del paquete."""
+    with zipfile.ZipFile(io.BytesIO(contenido)) as zf:
+        enviados = {n: _huella(zf.read(n)) for n in zf.namelist() if _es_progreso(n)}
+    ruta = os.path.join(data_dir, FICHERO_PROGRESO)
+    estado = _json_cargar(ruta, {})
+    estado['enviados'] = enviados
+    _json_guardar(ruta, estado)
+    _VISTOS.clear()
+
+
+def _mapa_operarios(db_path):
+    """{nombre: alias} leyendo la BD de planta en solo lectura."""
+    from pathlib import Path
+    with closing(sqlite3.connect(Path(db_path).as_uri() + '?mode=ro', uri=True, timeout=10)) as conn:
+        return _alias_operarios(conn)
+
+
+def _candados_por_fichero(db_path):
+    """{fichero de progreso: candado de su bono}: el mismo candado con el que
+    la app lee y escribe ese fichero. En Windows, tenerlo abierto justo cuando
+    la app lo sustituye le haría reintentar el guardado."""
+    try:
+        from app.routes.progreso import _obtener_lock_progreso
+        from pathlib import Path
+        with closing(sqlite3.connect(Path(db_path).as_uri() + '?mode=ro', uri=True, timeout=10)) as conn:
+            nombres = [r[0] for r in conn.execute('SELECT nombre FROM bonos') if r[0]]
+    except Exception:
+        return {}
+    candados = {}
+    for nombre in nombres:
+        limpio = nombre.replace('/', '_').replace('\\', '_')
+        candados[os.path.basename(f'progreso_bono_{limpio}.json')] = _obtener_lock_progreso(nombre)
+    return candados
+
+
+def _leer_cambiados(data_dir, db_path):
+    """{fichero: (datos, (mtime, tamaño))} de los avances que han cambiado
+    desde la última vez que se miraron."""
+    try:
+        nombres = [n for n in os.listdir(data_dir) if _es_progreso(n)]
+    except OSError:
+        return {}
+    cambiados = {}
+    candados = None
+    for nombre in nombres:
+        ruta = os.path.join(data_dir, nombre)
+        try:
+            st = os.stat(ruta)
+        except OSError:
+            continue
+        firma = (st.st_mtime, st.st_size)
+        if _VISTOS.get(nombre) == firma:
+            continue
+        if candados is None:
+            candados = _candados_por_fichero(db_path)
+        candado = candados.get(nombre)
+        try:
+            if candado:
+                with candado:
+                    with open(ruta, encoding='utf-8') as f:
+                        datos = json.load(f)
+            else:
+                with open(ruta, encoding='utf-8') as f:
+                    datos = json.load(f)
+        except (OSError, ValueError):
+            continue  # a medio escribir o cogido: en la ronda siguiente
+        cambiados[nombre] = (datos, firma)
+    return cambiados
+
+
+def hacer_ronda_progreso(app):
+    """Manda a PAW solo el avance de los bonos que ha cambiado.
+
+    Devuelve el estado de la ronda, o None si había otra ronda en marcha."""
+    if not _RONDA.acquire(blocking=False):
+        return None
+    try:
+        if motivo_desactivado(app):
+            return None
+        data_dir = app.config['DATA_DIR']
+        db_path = os.path.join(data_dir, 'engastado.db')
+        ruta_estado = os.path.join(data_dir, FICHERO_PROGRESO)
+        estado = _json_cargar(ruta_estado, {})
+        enviados = estado.get('enviados') or {}
+        fecha = _ahora()
+
+        cambiados = _leer_cambiados(data_dir, db_path)
+        nuevos, firmas = {}, {}
+        if cambiados:
+            mapa = _mapa_operarios(db_path)
+            reemplazos = _reemplazos(mapa)
+            for nombre, (datos, firma) in cambiados.items():
+                destino, contenido = _progreso_anonimizado(nombre, datos, mapa, reemplazos)
+                firmas[nombre] = firma
+                if enviados.get(destino) != _huella(contenido):
+                    nuevos[destino] = contenido
+        if not nuevos:
+            _VISTOS.update(firmas)
+            _ULTIMA_COMPROBACION['fecha'] = fecha
+            return {**estado, 'comprobado': fecha}
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for nombre in sorted(nuevos):
+                zf.writestr(nombre, nuevos[nombre])
+        from app.version import actual as version_actual
+        ok, detalle = _enviar(_url_progreso(app), buf.getvalue(), fecha, version_actual())
+        estado.update(fecha=fecha, ok=ok, detalle=detalle)
+        if ok:
+            # Solo se dan por vistos si han llegado: si no, se reintentan.
+            _VISTOS.update(firmas)
+            enviados.update({n: _huella(c) for n, c in nuevos.items()})
+            estado.update(enviados=enviados, ultima_ok=fecha)
+        else:
+            app.logger.warning('Avance a PythonAnywhere: %s', detalle)
+        _json_guardar(ruta_estado, estado)
+        _ULTIMA_COMPROBACION['fecha'] = fecha
         return estado
     finally:
         _RONDA.release()
@@ -381,25 +548,41 @@ def resumen_estado(app):
     """Lo que enseña Admin → Datos y copias."""
     estado = _json_cargar(os.path.join(app.config['DATA_DIR'], FICHERO_ESTADO), {})
     estado.pop('huella', None)
+    progreso = _json_cargar(os.path.join(app.config['DATA_DIR'], FICHERO_PROGRESO), {})
+    progreso.pop('enviados', None)
+    if _ULTIMA_COMPROBACION.get('fecha'):
+        progreso['comprobado'] = _ULTIMA_COMPROBACION['fecha']
     url = app.config.get('ESPEJO_PAW_URL') or ''
     return {
         'activa': motivo_desactivado(app) is None,
         'motivo': motivo_desactivado(app),
         'cada_minutos': _minutos(app),
+        'progreso_cada_segundos': _segundos_progreso(app),
         'web': url.split('/api/', 1)[0] if url else '',
         'ultimo': estado or None,
+        'progreso': progreso or None,
     }
 
 
 def _bucle(app):
-    intervalo_s = max(60, int(_minutos(app) * 60))
+    """Copia completa cada ``ESPEJO_PAW_MINUTOS`` y, entre medias, el avance
+    cada ``ESPEJO_PAW_PROGRESO_SEGUNDOS``. Todo en este hilo y por turnos."""
+    completa_s = max(60, int(_minutos(app) * 60))
+    progreso_s = _segundos_progreso(app)
+    paso_s = max(15, int(min(progreso_s, completa_s))) if progreso_s else completa_s
     time.sleep(ESPERA_ARRANQUE_S)
+    ultima_completa = None
     while True:
+        ahora = time.monotonic()
         try:
-            hacer_ronda(app)
+            if ultima_completa is None or ahora - ultima_completa >= completa_s:
+                ultima_completa = ahora  # con fallo también: se reintenta a su hora
+                hacer_ronda(app)
+            elif progreso_s:
+                hacer_ronda_progreso(app)
         except Exception:
             app.logger.exception('Copia a PythonAnywhere: fallo en esta ronda (se reintenta)')
-        time.sleep(intervalo_s)
+        time.sleep(paso_s)
 
 
 def arrancar(app):
@@ -409,8 +592,9 @@ def arrancar(app):
         app.logger.info('Copia a PythonAnywhere: no se envia. %s', motivo)
         return
     threading.Thread(target=_bucle, args=(app,), name='espejo-paw', daemon=True).start()
-    app.logger.info('Copia a PythonAnywhere cada %s min -> %s',
-                    app.config.get('ESPEJO_PAW_MINUTOS'), app.config.get('ESPEJO_PAW_URL'))
+    app.logger.info('Copia a PythonAnywhere cada %s min, avance de bonos cada %s s -> %s',
+                    app.config.get('ESPEJO_PAW_MINUTOS'), _segundos_progreso(app) or 'nunca',
+                    app.config.get('ESPEJO_PAW_URL'))
 
 
 # ── Recepción (solo en PAW) ─────────────────────────────────────────────────
@@ -436,6 +620,47 @@ def recibir(app, config_manager, contenido, fecha_origen='', version_origen=''):
             'version_planta': str(version_origen)[:20],
         })
         return True, resultado.get('mensaje')
+    finally:
+        _RECEPCION.release()
+
+
+_MAX_PROGRESO_BYTES = 20 * 1024 * 1024
+
+
+def recibir_progreso(app, contenido, fecha_origen=''):
+    """Escribe el avance de los bonos recibido. No toca la BD ni nada más.
+
+    Devuelve ``(ok, mensaje)``. Quien llama ya ha comprobado el token y que
+    esta instalación es receptora."""
+    if not _RECEPCION.acquire(blocking=False):
+        return False, 'Se está cargando una copia completa; el avance se reintenta.'
+    try:
+        from app.routes.progreso import _escribir_progreso_atomico
+        data_dir = app.config['DATA_DIR']
+        try:
+            with zipfile.ZipFile(io.BytesIO(contenido)) as zf:
+                infos = [i for i in zf.infolist() if not i.is_dir()]
+                if sum(i.file_size for i in infos) > _MAX_PROGRESO_BYTES:
+                    return False, 'El avance recibido es demasiado grande.'
+                ficheros = {}
+                for info in infos:
+                    nombre = info.filename
+                    if not _es_progreso(nombre) or '\\' in nombre \
+                            or os.path.basename(nombre) != nombre:
+                        return False, 'El avance recibido trae un fichero que no es de progreso.'
+                    datos = json.loads(zf.read(info))
+                    if not isinstance(datos, dict):
+                        return False, 'El avance recibido no se entiende: ' + nombre
+                    ficheros[nombre] = datos
+        except (zipfile.BadZipFile, ValueError):
+            return False, 'El avance recibido no se entiende.'
+        for nombre, datos in ficheros.items():
+            _escribir_progreso_atomico(os.path.join(data_dir, nombre), datos)
+        ruta_meta = os.path.join(data_dir, FICHERO_META)
+        meta = _json_cargar(ruta_meta, {})
+        meta['progreso'] = str(fecha_origen)[:19] or _ahora()
+        _json_guardar(ruta_meta, meta)
+        return True, f'Avance de {len(ficheros)} bonos cargado'
     finally:
         _RECEPCION.release()
 

@@ -6,6 +6,10 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.51.0 - 2026-12-04
+- La copia de PythonAnywhere recibe el avance de los bonos (carros completados, trazabilidad) cada minuto, en vez de cada 15. El resto de datos sigue cada 15 minutos
+- Admin → Datos y copias: la tarjeta de PythonAnywhere dice también cuándo se mandó el último avance
+
 ## 1.50.1 - 2026-12-04
 - La copia de PythonAnywhere ya no guarda restos de los datos que tenía antes: al recibir cada copia queda solo la nueva
 

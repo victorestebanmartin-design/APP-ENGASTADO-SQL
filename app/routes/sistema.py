@@ -3831,12 +3831,9 @@ def deploy_pull():
 
 # ==================== COPIA ANONIMIZADA EN PAW (app/espejo_paw.py) ====================
 
-@bp.route('/api/internal/espejo-recibir', methods=['POST'])
-def espejo_recibir():
-    """PAW recibe la copia anonimizada de planta y sustituye sus datos con ella.
-
-    Solo si esta instalación es receptora (ESPEJO_RECEPTOR=1): el servidor de
-    planta tiene el mismo token de despliegue y nunca debe dejarse sustituir."""
+def _espejo_rechazo():
+    """Respuesta de rechazo si la petición no puede cargar datos aquí, o None:
+    hace falta el token de despliegue y que esta instalación sea la copia."""
     token = request.headers.get('X-Deploy-Token', '')
     expected = _deploy_token()
     if not expected or not hmac.compare_digest(token.encode('utf-8'), expected.encode('utf-8')):
@@ -3844,6 +3841,33 @@ def espejo_recibir():
     if not current_app.config.get('ESPEJO_RECEPTOR'):
         return jsonify({'success': False,
                         'message': 'Esta instalación no es la copia: falta ESPEJO_RECEPTOR=1 en su .env.'}), 403
+    return None
+
+
+@bp.route('/api/internal/espejo-progreso', methods=['POST'])
+def espejo_progreso():
+    """PAW recibe solo el avance de los bonos que ha cambiado en planta."""
+    rechazo = _espejo_rechazo()
+    if rechazo:
+        return rechazo
+    try:
+        from app.espejo_paw import recibir_progreso
+        ok, mensaje = recibir_progreso(current_app, request.get_data(),
+                                       request.headers.get('X-Espejo-Fecha', ''))
+        return jsonify({'success': ok, 'message': mensaje}), (200 if ok else 422)
+    except Exception as e:
+        return error_interno(e, 'Error al cargar el avance de los bonos')
+
+
+@bp.route('/api/internal/espejo-recibir', methods=['POST'])
+def espejo_recibir():
+    """PAW recibe la copia anonimizada de planta y sustituye sus datos con ella.
+
+    Solo si esta instalación es receptora (ESPEJO_RECEPTOR=1): el servidor de
+    planta tiene el mismo token de despliegue y nunca debe dejarse sustituir."""
+    rechazo = _espejo_rechazo()
+    if rechazo:
+        return rechazo
     try:
         from app.espejo_paw import recibir
         ok, mensaje = recibir(current_app, _config_manager(), request.get_data(),

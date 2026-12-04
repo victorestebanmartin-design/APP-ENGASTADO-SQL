@@ -1376,11 +1376,23 @@ function _pintarEspejoPaw(d) {
         const tam = (u.ok && u.kb) ? ` (${_dispEsc(u.kb)} KB)` : '';
         linea = `<li><strong>Último envío:</strong> ${u.ok ? '✅' : '⚠️'} ${_dispEsc(_copiaFecha(u.fecha))} — ${_dispEsc(u.detalle)}${tam}${ultimaOk}</li>`;
     }
+    const p = d.progreso;
+    let lineaProgreso = '';
+    if (d.activa && d.progreso_cada_segundos) {
+        if (!p) lineaProgreso = '<li><strong>Avance de los bonos:</strong> todavía nada que mandar</li>';
+        else {
+            const icono = (p.ok === false) ? '⚠️' : '✅';
+            const ultimo = p.fecha ? `último envío ${_dispEsc(_copiaFecha(p.fecha))} — ${_dispEsc(p.detalle || '')}` : 'sin envíos todavía';
+            const comprobado = p.comprobado ? ` · mirado por última vez ${_dispEsc(_copiaFecha(p.comprobado))}` : '';
+            lineaProgreso = `<li><strong>Avance de los bonos:</strong> ${icono} ${ultimo}${comprobado}</li>`;
+        }
+    }
     cont.innerHTML = `
         <ul style="margin:0 0 0 18px;line-height:1.7;">
             <li><strong>Web:</strong> ${web}</li>
-            ${d.activa ? `<li>Cada ${_dispEsc(d.cada_minutos)} min, solo si algo ha cambiado.</li>` : ''}
+            ${d.activa ? `<li>Copia completa cada ${_dispEsc(d.cada_minutos)} min${d.progreso_cada_segundos ? `; el avance de los bonos cada ${_dispEsc(d.progreso_cada_segundos)} s` : ''}. Solo se manda lo que ha cambiado.</li>` : ''}
             ${linea}
+            ${lineaProgreso}
         </ul>
         ${d.motivo ? `<p class="instruccion" style="margin-top:8px;">${_dispEsc(d.motivo)}</p>` : ''}`;
 }

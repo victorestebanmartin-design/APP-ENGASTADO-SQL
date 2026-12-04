@@ -181,11 +181,23 @@ def emisor(app, tmp_path, monkeypatch):
     data = _planta(app, tmp_path)
     app.config.update(DATA_DIR=data, ESPEJO_PAW_URL='https://paw.example/api/internal/espejo-recibir',
                       ESPEJO_PAW_MINUTOS='15', ESPEJO_RECEPTOR=False)
-    enviados = []
-    monkeypatch.setattr(espejo_paw, '_enviar',
-                        lambda url, contenido, fecha, version: enviados.append(contenido) or (True, 'ok'))
-    app.enviados = enviados
+    enviados, avances = [], []
+
+    def _enviar(url, contenido, fecha, version):
+        (avances if url.endswith('/espejo-progreso') else enviados).append(contenido)
+        return True, 'ok'
+    monkeypatch.setattr(espejo_paw, '_enviar', _enviar)
+    app.enviados, app.avances = enviados, avances
     return app
+
+
+@pytest.fixture(autouse=True)
+def _sin_memoria_entre_tests():
+    """Lo ya mirado vive en el módulo: cada test empieza de cero."""
+    espejo_paw._VISTOS.clear()
+    espejo_paw._ULTIMA_COMPROBACION.clear()
+    yield
+    espejo_paw._VISTOS.clear()
 
 
 def test_solo_se_manda_si_ha_cambiado(emisor):
@@ -228,3 +240,101 @@ def test_admin_ve_el_estado_y_puede_mandar(emisor, admin_client, client):
     assert d['success'] and d['activa'] and d['web'] == 'https://paw.example'
     d = admin_client.post('/api/sistema/espejo_paw/ahora', json={}).get_json()
     assert d['success'] and d['ultimo']['ok'] and len(emisor.enviados) == 1
+
+
+# ── Solo el avance de los bonos ─────────────────────────────────────────────
+
+def _ficheros_de(paquete):
+    with zipfile.ZipFile(io.BytesIO(paquete)) as zf:
+        return {n: json.loads(zf.read(n)) for n in zf.namelist()}
+
+
+def _progreso_de_planta(app):
+    data = app.config['DATA_DIR']
+    nombre = next(n for n in os.listdir(data) if n.startswith('progreso_bono_'))
+    return os.path.join(data, nombre)
+
+
+def _tocar_progreso(ruta, cambio):
+    with open(ruta, encoding='utf-8') as f:
+        datos = json.load(f)
+    datos.update(cambio)
+    with open(ruta, 'w', encoding='utf-8') as f:
+        json.dump(datos, f, ensure_ascii=False)
+    st = os.stat(ruta)
+    os.utime(ruta, (st.st_atime, st.st_mtime + 5))  # que se note aunque sea el mismo segundo
+
+
+def test_el_avance_solo_manda_lo_que_cambia_y_anonimizado(emisor):
+    espejo_paw.hacer_ronda_progreso(emisor)
+    assert len(emisor.avances) == 1
+    (nombre, datos), = _ficheros_de(emisor.avances[0]).items()
+    assert NOMBRE_CORTO.upper() not in nombre and NOMBRE_CORTO not in json.dumps(datos, ensure_ascii=False)
+    assert datos['640204']['operario'] == 'Operario ID bbbb'
+
+    espejo_paw.hacer_ronda_progreso(emisor)
+    assert len(emisor.avances) == 1, 'sin cambios no se manda nada'
+
+    _tocar_progreso(_progreso_de_planta(emisor), {'640999': {'operario': NOMBRE_LARGO}})
+    espejo_paw.hacer_ronda_progreso(emisor)
+    assert len(emisor.avances) == 2
+    datos = next(iter(_ficheros_de(emisor.avances[1]).values()))
+    assert datos['640999']['operario'] == 'Operario 25077'
+
+
+def test_tras_la_copia_completa_el_avance_no_repite(emisor):
+    espejo_paw.hacer_ronda(emisor)
+    espejo_paw.hacer_ronda_progreso(emisor)
+    assert emisor.avances == [], 'ese avance ya iba en la copia completa'
+
+
+def test_un_avance_que_no_llega_se_reintenta(emisor, monkeypatch):
+    monkeypatch.setattr(espejo_paw, '_enviar', lambda *a: (False, 'No se llega a PythonAnywhere'))
+    estado = espejo_paw.hacer_ronda_progreso(emisor)
+    assert estado['ok'] is False
+    llegados = []
+    monkeypatch.setattr(espejo_paw, '_enviar', lambda url, c, f, v: llegados.append(c) or (True, 'ok'))
+    assert espejo_paw.hacer_ronda_progreso(emisor)['ok']
+    assert len(llegados) == 1
+
+
+def test_admin_ve_el_avance(emisor, admin_client):
+    espejo_paw.hacer_ronda_progreso(emisor)
+    d = admin_client.get('/api/sistema/espejo_paw').get_json()
+    assert d['progreso_cada_segundos'] == 60 and d['progreso']['ok']
+    assert 'enviados' not in d['progreso']
+
+
+def _post_avance(client, ficheros, token=TOKEN):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        for nombre, contenido in ficheros.items():
+            zf.writestr(nombre, contenido)
+    return client.post('/api/internal/espejo-progreso', data=buf.getvalue(),
+                       headers={'X-Deploy-Token': token, 'Content-Type': 'application/zip',
+                                'X-Espejo-Fecha': '2026-12-04T10:31:00'})
+
+
+def test_paw_escribe_el_avance(receptor, client):
+    r = _post_avance(client, {'progreso_bono_B1.json': json.dumps({'T1': {'operario': 'Operario 1'}})})
+    assert r.status_code == 200, r.get_json()
+    ruta = os.path.join(receptor.config['DATA_DIR'], 'progreso_bono_B1.json')
+    with open(ruta, encoding='utf-8') as f:
+        assert json.load(f)['T1']['operario'] == 'Operario 1'
+    assert espejo_paw.meta_recibida(receptor)['progreso'] == '2026-12-04T10:31:00'
+
+
+@pytest.mark.parametrize('nombre', ['engastado.db', '../progreso_bono_x.json',
+                                    'cortes/progreso_bono_x.json', 'progreso_bono_x.txt'])
+def test_paw_solo_acepta_ficheros_de_progreso(receptor, client, nombre):
+    r = _post_avance(client, {nombre: '{}'})
+    assert r.status_code == 422
+    assert not os.path.exists(os.path.join(receptor.config['DATA_DIR'], 'engastado.db.nuevo'))
+
+
+def test_el_avance_tampoco_entra_en_planta(app, client, monkeypatch):
+    monkeypatch.setenv('DEPLOY_SECRET', TOKEN)
+    app.config['ESPEJO_RECEPTOR'] = False
+    assert _post_avance(client, {'progreso_bono_B1.json': '{}'}).status_code == 403
+    assert _post_avance(client, {'progreso_bono_B1.json': '{}'}, token='otro').status_code == 401
+    assert not os.path.exists(os.path.join(app.config['DATA_DIR'], 'progreso_bono_B1.json'))

@@ -19,6 +19,7 @@
             background:rgba(37,99,235,.85);color:#fff;pointer-events:none;
             font-family:system-ui,-apple-system,'Segoe UI',sans-serif;white-space:nowrap;">
   Copia de planta anonimizada · datos de {{ (espejo_paw.generada or espejo_paw.recibida or '')[:16]|replace('T', ' ') }}
+  {%- if espejo_paw.progreso and espejo_paw.progreso > (espejo_paw.generada or '') %} · avance de los bonos de {{ espejo_paw.progreso[11:16] }}{% endif %}
 </div>
 {% endif %}
 <div id="vbadge-fondo" style="display:none;position:fixed;inset:0;z-index:10000;
