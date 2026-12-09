@@ -388,6 +388,8 @@ para consultas y demostraciones. Arranca desde `run_sql.py`, como
 - Como la copia al disco externo: sin internet o con PAW caído se avisa en
   Admin → Datos y copias y nada más. Solo se manda si ha cambiado algo.
 - Lo que se cambie en PAW se pierde en la copia siguiente: allí no se trabaja.
+  **Única excepción: aprobar o rechazar propuestas de engastado**, que van por
+  el buzón (`app/buzon_paw.py`).
 - **El avance de los bonos va aparte y más a menudo** (`ESPEJO_PAW_PROGRESO_SEGUNDOS`,
   60; ruta `/api/internal/espejo-progreso`): solo los `progreso_bono_*.json` que
   han cambiado, mirando antes su fecha. Se leen con el candado de su bono
@@ -395,6 +397,25 @@ para consultas y demostraciones. Arranca desde `run_sql.py`, como
   app lo sustituye le hace reintentar el guardado. Completa y avance van en
   el mismo hilo y bajo `_RONDA`: una copia completa más vieja no puede llegar
   después de un avance más nuevo y pisarlo.
+
+## Buzón de PAW: la única vuelta de PAW a planta
+
+En PAW, «Aprobar/Rechazar» una propuesta de engastado pide el PIN de PAW y el
+**nº de empleado** de quien decide, y no toca nada: apunta la decisión en
+`data/buzon_paw.json` (no viaja en la copia, así que la copia no lo borra).
+Planta pregunta a PAW cada `BUZON_PAW_SEGUNDOS` (60), busca al operario por su
+número, exige el módulo `admin` y aplica con `resolver_engastado`, la misma
+función que el botón de Admin. Contesta el resultado y adelanta la copia.
+
+- **Planta llama, PAW no.** Planta no abre puertos; si no hay internet, las
+  decisiones esperan en PAW.
+- **El nº de empleado no se puede verificar** (en PAW no hay claves
+  personales): lo decidió planta. Por eso el comentario queda como «Desde
+  PythonAnywhere: …».
+- **Idempotente por id** (`buzon_paw_aplicadas.json` en planta): si se pierde
+  la respuesta, repetir no aplica dos veces.
+- Revertir no se hace desde PAW. Mangueras, de momento, tampoco.
+- Lo vigila `tests/test_buzon_paw.py`.
 
 ## Órdenes con el número repetido
 

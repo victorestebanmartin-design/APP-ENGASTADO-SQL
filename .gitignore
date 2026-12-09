@@ -50,6 +50,7 @@ data/backups_auto/
 data/backup_auto.json
 data/backup_auto_estado.json
 data/espejo_paw_*.json
+data/buzon_paw*.json
 
 # Datos reales de producción: nunca al repo (es público)
 # - Excel de cortes subidos por el usuario

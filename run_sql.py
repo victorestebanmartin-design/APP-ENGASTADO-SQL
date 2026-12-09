@@ -157,6 +157,13 @@ if __name__ == '__main__':
     except Exception as _e:
         print(f"Copia a PythonAnywhere no arrancada: {_e}")
 
+    # Decisiones sobre propuestas tomadas en PythonAnywhere (app/buzon_paw.py).
+    try:
+        from app.buzon_paw import arrancar as arrancar_buzon
+        arrancar_buzon(app)
+    except Exception as _e:
+        print(f"Buzon de PythonAnywhere no arrancado: {_e}")
+
     print(f"\nEntorno: {'development' if app.debug else 'production'}")
     print(f"Suspension del PC: {'evitada' if despierto else 'SIN evitar'} -> {detalle_reposo}")
     print(f"Base de datos: SQLite -> {Config.DB_PATH}")

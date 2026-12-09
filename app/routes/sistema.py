@@ -3878,6 +3878,44 @@ def espejo_recibir():
         return error_interno(e, 'Error al cargar la copia de planta')
 
 
+def _token_receptor_valido():
+    """Token de despliegue correcto y esta instalación es la copia (PAW)."""
+    token = request.headers.get('X-Deploy-Token', '')
+    expected = _deploy_token()
+    if not expected or not hmac.compare_digest(token.encode('utf-8'), expected.encode('utf-8')):
+        return jsonify({'success': False, 'message': 'unauthorized'}), 401
+    if not current_app.config.get('ESPEJO_RECEPTOR'):
+        return jsonify({'success': False, 'message': 'Esta instalación no es la copia.'}), 403
+    return None
+
+
+@bp.route('/api/internal/buzon-paw', methods=['GET'])
+def buzon_paw_pendientes():
+    """Planta recoge las decisiones tomadas en PAW (app/buzon_paw.py)."""
+    rechazo = _token_receptor_valido()
+    if rechazo:
+        return rechazo
+    from app.buzon_paw import pendientes_para_planta
+    return jsonify({'success': True, 'decisiones': pendientes_para_planta(current_app)})
+
+
+@bp.route('/api/internal/buzon-paw/resultado', methods=['POST'])
+def buzon_paw_resultado():
+    """Planta dice cómo le fue con una decisión del buzón."""
+    rechazo = _token_receptor_valido()
+    if rechazo:
+        return rechazo
+    datos = request.get_json(silent=True) or {}
+    from app.buzon_paw import registrar_resultado
+    try:
+        if not registrar_resultado(current_app, str(datos.get('id') or ''), datos.get('estado'),
+                                   datos.get('mensaje')):
+            return jsonify({'success': False, 'message': 'Decisión no encontrada.'}), 404
+    except ValueError as e:
+        return jsonify({'success': False, 'message': str(e)}), 400
+    return jsonify({'success': True})
+
+
 @bp.route('/api/sistema/espejo_paw', methods=['GET'])
 @requiere_pin_admin
 def api_espejo_paw_estado():

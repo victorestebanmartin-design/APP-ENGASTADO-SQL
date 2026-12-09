@@ -13,7 +13,7 @@ import os
 import tempfile
 from zipfile import BadZipFile
 
-from flask import jsonify, render_template, request
+from flask import current_app, jsonify, render_template, request
 from sqlalchemy import text
 
 from app.auth import administrador_actual, sesion_admin_valida
@@ -111,6 +111,14 @@ def api_engastado_propuestas():
             por_propuesta.setdefault(cable['propuesta_id'], []).append(cable)
         for propuesta in propuestas:
             propuesta['cables'] = por_propuesta.get(propuesta['id'], [])
+        if current_app.config.get('ESPEJO_RECEPTOR'):
+            # PythonAnywhere: con el PIN se decide, y la decisión la aplica planta
+            from app.buzon_paw import anotar_en_propuestas
+            anotar_en_propuestas('engastado', propuestas)
+            return jsonify(success=True, propuestas=propuestas, aprobar=bool(sesion_admin_valida()),
+                           remoto=True, recuperacion=False, operario_id=None,
+                           nombre='PythonAnywhere' + (' · PIN de Administración' if sesion_admin_valida() else ''),
+                           pendientes=sum(p['estado'] == 'pendiente' for p in propuestas))
         return jsonify(success=True, propuestas=propuestas, aprobar=bool(administrador),
                        recuperacion=bool(recuperacion), operario_id=identidad['id'],
                        nombre=identidad['nombre'],
@@ -178,61 +186,84 @@ def api_engastado_propuestas():
 _decision = comentario_opcional
 
 
+class RechazoResolver(Exception):
+    """La propuesta no se puede resolver: lleva el código HTTP y el motivo."""
+    def __init__(self, codigo, mensaje):
+        super().__init__(mensaje)
+        self.codigo = codigo
+
+
+def resolver_engastado(propuesta_id, accion, motivo, responsable):
+    """Aprueba (escribe el '*') o rechaza una propuesta pendiente.
+
+    La usan el botón de Admin y el buzón de PythonAnywhere (app/buzon_paw.py):
+    una sola lógica decide y escribe el Excel. Devuelve cuántos cables se
+    aplicaron; si no se puede, lanza RechazoResolver con el código y el motivo.
+    """
+    if accion not in ('aprobar', 'rechazar'):
+        raise RechazoResolver(400, 'Indica la decision.')
+    aplicados = 0
+    with _MANGUERAS_EDITOR_LOCK:
+        with db.engine.begin() as conn:
+            conn.exec_driver_sql('BEGIN IMMEDIATE')
+            propuesta = conn.execute(text('SELECT * FROM engastado_propuestas WHERE id=:id'),
+                                     {'id': propuesta_id}).mappings().first()
+            if not propuesta:
+                raise RechazoResolver(404, 'Propuesta no encontrada.')
+            if propuesta['estado'] != 'pendiente':
+                raise RechazoResolver(409, 'La propuesta ya fue resuelta.')
+            if propuesta['autor_id'] == responsable['id']:
+                raise RechazoResolver(403, 'No puedes resolver tu propia propuesta.')
+            if accion == 'aprobar':
+                ruta = _ruta_upload_segura(propuesta['archivo'])
+                if not ruta or not os.path.isfile(ruta):
+                    raise RechazoResolver(409, 'El corte ya no existe.')
+                cables = conn.execute(text(
+                    'SELECT * FROM engastado_propuestas_cables WHERE propuesta_id=:id ORDER BY id'
+                ), {'id': propuesta_id}).mappings().all()
+                with open(ruta, 'rb') as fichero:
+                    original = fichero.read()
+                nuevo, resultados = aplicar_bloqueos(original, os.path.basename(ruta),
+                                                     _reglas(cables, propuesta_id))
+                aplicados = sum(r['resultado'] in ('aplicado', 'ya_bloqueado') for r in resultados)
+                if not aplicados:
+                    raise RechazoResolver(409, 'Ningun cable de la propuesta cuadra ya con el Excel. '
+                                          'Rechazala y que se vuelva a avisar.')
+                for cable, resultado in zip(cables, resultados):
+                    conn.execute(text(
+                        'UPDATE engastado_propuestas_cables SET fila=COALESCE(:fila, fila), activo=:activo, '
+                        'resultado=:resultado WHERE id=:id'
+                    ), {'id': cable['id'], 'fila': resultado['fila'], 'resultado': resultado['resultado'],
+                        'activo': int(resultado['resultado'] in ('aplicado', 'ya_bloqueado'))})
+            conn.execute(text(
+                'UPDATE engastado_propuestas SET estado=:estado, responsable_id=:responsable, '
+                'responsable_nombre=:nombre, resuelta_at=:fecha, motivo_resolucion=:motivo WHERE id=:id'
+            ), {'id': propuesta_id, 'estado': 'aprobada' if accion == 'aprobar' else 'rechazada',
+                'responsable': responsable['id'], 'nombre': responsable['nombre'],
+                'fecha': _ahora_iso(), 'motivo': motivo})
+            # El Excel se escribe lo último: si falla, la transacción se
+            # deshace y la propuesta sigue pendiente con el Excel intacto.
+            if accion == 'aprobar' and nuevo != original:
+                _escribir_excel(ruta, nuevo, f'.backup_engastado_propuesta_{propuesta_id}')
+    return aplicados
+
+
 @bp.route('/api/engastado/propuestas/<int:propuesta_id>/resolver', methods=['POST'])
 def resolver_propuesta_engastado(propuesta_id):
     try:
         datos = _json_peticion()
+        if current_app.config.get('ESPEJO_RECEPTOR'):
+            # PythonAnywhere: no se escribe nada aquí, la decisión va al buzón
+            # y la aplica el servidor de planta (app/buzon_paw.py).
+            from app.buzon_paw import encolar_desde_peticion
+            return encolar_desde_peticion('engastado', propuesta_id, datos)
         responsable = administrador_actual()
         if not responsable:
             return jsonify(success=False, error='Entra en Admin con tu operario y contrasena para resolver propuestas.'), 401
-        accion = datos.get('accion')
-        if accion not in ('aprobar', 'rechazar'):
-            raise ValueError('Indica la decision.')
-        motivo = _decision(datos)
-        aplicados = 0
-        with _MANGUERAS_EDITOR_LOCK:
-            with db.engine.begin() as conn:
-                conn.exec_driver_sql('BEGIN IMMEDIATE')
-                propuesta = conn.execute(text('SELECT * FROM engastado_propuestas WHERE id=:id'),
-                                         {'id': propuesta_id}).mappings().first()
-                if not propuesta:
-                    return jsonify(success=False, error='Propuesta no encontrada.'), 404
-                if propuesta['estado'] != 'pendiente':
-                    return jsonify(success=False, error='La propuesta ya fue resuelta.'), 409
-                if propuesta['autor_id'] == responsable['id']:
-                    return jsonify(success=False, error='No puedes resolver tu propia propuesta.'), 403
-                if accion == 'aprobar':
-                    ruta = _ruta_upload_segura(propuesta['archivo'])
-                    if not ruta or not os.path.isfile(ruta):
-                        return jsonify(success=False, error='El corte ya no existe.'), 409
-                    cables = conn.execute(text(
-                        'SELECT * FROM engastado_propuestas_cables WHERE propuesta_id=:id ORDER BY id'
-                    ), {'id': propuesta_id}).mappings().all()
-                    with open(ruta, 'rb') as fichero:
-                        original = fichero.read()
-                    nuevo, resultados = aplicar_bloqueos(original, os.path.basename(ruta),
-                                                         _reglas(cables, propuesta_id))
-                    aplicados = sum(r['resultado'] in ('aplicado', 'ya_bloqueado') for r in resultados)
-                    if not aplicados:
-                        return jsonify(success=False, error='Ningun cable de la propuesta cuadra ya con el Excel. '
-                                       'Rechazala y que se vuelva a avisar.'), 409
-                    for cable, resultado in zip(cables, resultados):
-                        conn.execute(text(
-                            'UPDATE engastado_propuestas_cables SET fila=COALESCE(:fila, fila), activo=:activo, '
-                            'resultado=:resultado WHERE id=:id'
-                        ), {'id': cable['id'], 'fila': resultado['fila'], 'resultado': resultado['resultado'],
-                            'activo': int(resultado['resultado'] in ('aplicado', 'ya_bloqueado'))})
-                conn.execute(text(
-                    'UPDATE engastado_propuestas SET estado=:estado, responsable_id=:responsable, '
-                    'responsable_nombre=:nombre, resuelta_at=:fecha, motivo_resolucion=:motivo WHERE id=:id'
-                ), {'id': propuesta_id, 'estado': 'aprobada' if accion == 'aprobar' else 'rechazada',
-                    'responsable': responsable['id'], 'nombre': responsable['nombre'],
-                    'fecha': _ahora_iso(), 'motivo': motivo})
-                # El Excel se escribe lo último: si falla, la transacción se
-                # deshace y la propuesta sigue pendiente con el Excel intacto.
-                if accion == 'aprobar' and nuevo != original:
-                    _escribir_excel(ruta, nuevo, f'.backup_engastado_propuesta_{propuesta_id}')
+        aplicados = resolver_engastado(propuesta_id, datos.get('accion'), _decision(datos), responsable)
         return jsonify(success=True, aplicados=aplicados)
+    except RechazoResolver as exc:
+        return jsonify(success=False, error=str(exc)), exc.codigo
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403
     except (ValueError, BadZipFile) as exc:
@@ -244,6 +275,9 @@ def revertir_propuesta_engastado(propuesta_id):
     """Vuelve a pedir el terminal: quita los '*' que puso la propuesta en los
     Excels donde sigue activa y deja de heredarse en las ED siguientes."""
     try:
+        if current_app.config.get('ESPEJO_RECEPTOR'):
+            return jsonify(success=False, error='Desde PythonAnywhere solo se aprueba o se rechaza. '
+                           'Para revertir, hazlo en el servidor de planta.'), 409
         datos = _json_peticion()
         responsable = administrador_actual()
         if not responsable:

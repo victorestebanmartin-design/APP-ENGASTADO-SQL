@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.52.0 - 2026-12-09
+- Las propuestas de engastado se pueden aprobar o rechazar desde PythonAnywhere: con el PIN de Administración y tu número de empleado, la decisión llega al servidor de planta en un minuto o dos y se aplica allí, quedando apuntado que se decidió desde PythonAnywhere
+
 ## 1.51.1 - 2026-12-04
 - Puestos con TV (como punteras): la Visualización sale sola en la TV a pantalla completa al encender el PC, con los dos bonos uno al lado del otro. Si la TV se apaga no tapa el puesto, y al volver se recoloca sola; si alguna vez se descoloca, doble clic en el icono «Visualizacion TV» del escritorio
 

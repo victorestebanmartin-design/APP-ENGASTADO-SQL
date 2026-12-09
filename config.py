@@ -341,6 +341,9 @@ class Config:
     # Solo en PythonAnywhere: esta instalación ES la copia y acepta que se le
     # sustituyan los datos. Nunca en el servidor de planta.
     ESPEJO_RECEPTOR = os.environ.get('ESPEJO_RECEPTOR', '').strip().lower() in ('1', 'true', 'si', 'sí')
+    # Cada cuántos segundos planta recoge las decisiones tomadas en PAW sobre
+    # propuestas de engastado (app/buzon_paw.py). 0 = nunca.
+    BUZON_PAW_SEGUNDOS = os.environ.get('BUZON_PAW_SEGUNDOS', '60')
 
     @staticmethod
     def init_app(app):
