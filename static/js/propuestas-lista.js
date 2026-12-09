@@ -45,6 +45,12 @@ window.listaPropuestas = function (config) {
       ? '<span class="cat">' + esc(motivo.slice(0, corte)) + '</span><span class="det">' + esc(motivo.slice(corte + 2)) + '</span>'
       : '<span class="cat">' + esc(motivo) + '</span>';
   }
+  // Un bloque por decisión: quién (en negrita), cuándo y, debajo, su comentario
+  function bloqueDecision(tipo, quien, cuando, comentario) {
+    return '<div class="ep-decision ' + tipo + '"><span class="quien">' + esc(quien) + '</span>' +
+      (cuando ? '<span class="cuando">' + esc(fecha(cuando)) + '</span>' : '') +
+      (comentario ? '<span class="coment">' + esc(comentario) + '</span>' : '') + '</div>';
+  }
   var ayudas = { esc: esc, fecha: fecha, motivoHtml: motivoHtml };
 
   // En PythonAnywhere (remoto) la decisión no se aplica aquí: va al buzón y
@@ -64,10 +70,9 @@ window.listaPropuestas = function (config) {
     if (!p.buzon) return '';
     var b = p.buzon;
     var que = b.accion === 'aprobar' ? 'Aprobar' : 'Rechazar';
-    var texto = b.estado === 'pendiente' ? que + ' enviado a planta por ' + b.operario_nombre + ' · ' + fecha(b.pedida_at) + ' — esperando a planta'
-      : b.estado === 'aplicada' ? (b.mensaje || 'Aplicada en planta') + ' — se verá al llegar la copia siguiente'
-      : 'Planta no pudo aplicarla: ' + (b.mensaje || '') + ' — puedes volver a intentarlo';
-    return '<div class="ep-decision">' + esc(texto) + '</div>';
+    if (b.estado === 'pendiente') return bloqueDecision('buzon', '⏳ ' + que + ' · ' + b.operario_nombre, b.pedida_at, 'Enviado a planta, esperando a que lo aplique.');
+    if (b.estado === 'aplicada') return bloqueDecision('buzon', '✓ ' + (b.mensaje || 'Aplicada en planta'), b.resuelta_at, 'Se verá aquí en cuanto llegue la copia siguiente.');
+    return bloqueDecision('ko', 'Planta no pudo aplicarla', b.resuelta_at, (b.mensaje ? b.mensaje + ' — ' : '') + 'Puedes volver a intentarlo.');
   }
   function visibles() {
     var buscar = document.getElementById('ep-buscar').value.trim().toLowerCase();
@@ -82,11 +87,13 @@ window.listaPropuestas = function (config) {
 
   function decisionHtml(p) {
     var html = '';
-    if (p.resuelta_at) html += '<div class="ep-decision">' + esc((p.estado === 'rechazada' ? 'Rechazó ' : (config.aprobar && config.aprobar.hecho) || 'Aprobó ') +
-      p.responsable_nombre + ' · ' + fecha(p.resuelta_at) + (p.motivo_resolucion ? ' — ' + p.motivo_resolucion : '')) + '</div>';
+    if (p.resuelta_at) {
+      var rechazada = p.estado === 'rechazada';
+      var verbo = rechazada ? 'Rechazó ' : (config.aprobar && config.aprobar.hecho) || 'Aprobó ';
+      html += bloqueDecision(rechazada ? 'ko' : 'ok', verbo + p.responsable_nombre, p.resuelta_at, p.motivo_resolucion);
+    }
     var deshecha = deshacer.campos;
-    if (p[deshecha.at]) html += '<div class="ep-decision">' + esc(deshacer.etiqueta + ' ' + p[deshecha.por] + ' · ' +
-      fecha(p[deshecha.at]) + (p[deshecha.motivo] ? ' — ' + p[deshecha.motivo] : '')) + '</div>';
+    if (p[deshecha.at]) html += bloqueDecision('gris', deshacer.etiqueta + ' ' + p[deshecha.por], p[deshecha.at], p[deshecha.motivo]);
     return html;
   }
 

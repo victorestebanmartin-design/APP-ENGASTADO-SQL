@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.53.3 - 2026-12-09
+- Propuestas de engastado y de mangueras: la lista ya no se sale por la derecha con nombres de Excel largos; cada decisión (aprobada, rechazada, revertida, enviada desde PythonAnywhere) va en su recuadro de color y el resultado de cada cable en una pastilla
+
 ## 1.53.2 - 2026-12-09
 - Al crear, aprobar, rechazar o revertir una propuesta en planta, PythonAnywhere se entera en menos de un minuto, sin esperar a la copia de cada 15 minutos.
 

@@ -39,6 +39,13 @@
     if (resultado.indexOf('no_heredado_') === 0) return 'no heredado: ' + (RESULTADOS[resultado.slice(12)] || resultado.slice(12));
     return RESULTADOS[resultado] || resultado;
   }
+  // Color de la pastilla: verde si el terminal ya no se pide, gris si se
+  // deshizo, ámbar si hay algo que mirar.
+  function claseResultado(resultado) {
+    if (['aplicado', 'ya_bloqueado', 'heredado'].indexOf(resultado) !== -1) return 'ok';
+    if (resultado === 'revertido' || resultado === 'no_aplicable') return 'gris';
+    return '';
+  }
   function numerosPaquete(p) {
     return p.cables.map(function (c) { return c.paquete; })
       .filter(function (n, i, todos) { return n && todos.indexOf(n) === i; });
@@ -71,16 +78,16 @@
       var esc = h.esc;
       var numeros = numerosPaquete(p);
       var cables = p.cables.map(function (c) {
-        return '<li>' + (c.paquete ? '<span class="extra">Paq ' + esc(c.paquete) + ' · </span>' : '') +
+        return '<li>' + (c.paquete ? '<span class="extra">Paq ' + esc(c.paquete) + '</span>' : '') +
           '<span class="marca">' + esc(c.cable_marca) + '</span>' +
-          ' <span class="extra">· ' + esc(c.elemento) + (c.serie ? ' · ' + esc(c.serie) : '') +
+          '<span class="extra">' + esc(c.elemento) + (c.serie ? ' · ' + esc(c.serie) : '') +
           ' · ' + (c.lado === 'de' ? 'De (liso)' : 'Para (guion)') +
           (c.archivo !== p.archivo ? ' · ' + esc(c.archivo) : '') + (c.fila ? ' · fila ' + c.fila : '') + '</span>' +
-          (c.resultado ? ' <span class="res">— ' + esc(textoResultado(c.resultado)) + '</span>' : '') + '</li>';
+          (c.resultado ? '<span class="res ' + claseResultado(c.resultado) + '">' + esc(textoResultado(c.resultado)) + '</span>' : '') + '</li>';
       }).join('');
       return '<td class="ep-term">' + esc(p.terminal) +
         '<small>' + (numeros.length ? 'Paquete ' + esc(numeros.join(', ')) + ' · ' : '') + esc(p.paquete) + '</small>' +
-        '<small>' + esc(p.archivo) + '</small></td>' +
+        '<small class="ep-archivo" title="' + esc(p.archivo) + '">' + esc(p.archivo).replace(/_/g, '_<wbr>') + '</small></td>' +
         '<td><ul class="ep-cables">' + cables + '</ul></td>';
     }
   });
