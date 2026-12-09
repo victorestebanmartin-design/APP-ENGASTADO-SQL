@@ -337,6 +337,14 @@ def _maquina_para_registro(data):
         if fila:
             campos['maquina_nombre'] = fila['nombre']
             campos['maquina_matricula'] = fila['matricula'] or ''
+        # Con la original en calibración se engasta con la sustituta: el report
+        # lleva su matrícula, y que se confirmó en pantalla (no tiene etiqueta).
+        from app import calibracion
+        with db.engine.connect() as conn:
+            sustituta = calibracion.para_registro(conn, maquina_id)
+        if sustituta:
+            campos['maquina_matricula'] = sustituta
+            campos['maquina_origen'] = 'sustituta'
     except Exception:
         current_app.logger.exception('No se pudo identificar la máquina %s para el report', maquina_id)
     return campos

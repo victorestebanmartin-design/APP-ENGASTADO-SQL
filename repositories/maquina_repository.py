@@ -96,9 +96,14 @@ class MaquinaRepository(BaseRepository):
         Returns:
             Lista de máquinas con información del puesto
         """
+        # calibracion_sustituta: la sustituta del envío abierto (app/calibracion.py)
+        sustituta = """
+                (SELECT c.sustituta_matricula FROM maquinas_calibracion c
+                 WHERE c.envio_id = m.calibracion_envio_id AND c.tipo = 'sustituta'
+                 ORDER BY c.fecha DESC, c.rowid DESC LIMIT 1) AS calibracion_sustituta"""
         if solo_activas:
-            query = """
-                SELECT m.*, p.nombre as puesto_nombre
+            query = f"""
+                SELECT m.*, p.nombre as puesto_nombre, {sustituta}
                 FROM maquinas m
                 LEFT JOIN puestos p ON m.puesto_id = p.id
                 WHERE m.activo = 1

@@ -138,6 +138,17 @@ puesto y no crea login.
   `inspeccion_caducada` y no hay botón para saltárselo: se levanta anotando la
   fecha nueva en la ficha. Sin fecha (NULL) ni avisa ni bloquea, para que desplegar
   no pare la planta. Guardar progreso no se bloquea: el trabajo hecho no se pierde.
+- **Enviada a calibración** (`app/calibracion.py`, botón del aviso): sin
+  sustituta bloquea igual que caducada. La sustituta es de otra nave y no lleva
+  NFC: matrícula siempre `PREFIJO_SUSTITUTA` + número, se confirma en pantalla
+  cada vez y el report guarda su matrícula con `maquina_origen='sustituta'`
+  (lo decide el servidor, no la pantalla). Caduca con su propio mes.
+  La original vuelve pasando por **cualquier** lector (lectura de menos de
+  `MINUTOS_LECTURA_DEVOLUCION`) o con supervisor (`ensayos_supervisor`, usuario
+  y clave), y anotando el mes nuevo. `maquinas_calibracion` solo admite
+  inserciones; `maquinas.calibracion_envio_id` apunta al envío abierto. Cambiar
+  de herramienta mete una `regulacion` con motivo `cambio_herramienta` en
+  `ensayos_traccion`: hay que volver a ensayar.
 
 ## Version de la app: `VERSION`, semver, la sube el asistente
 

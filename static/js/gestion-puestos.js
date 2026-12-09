@@ -373,7 +373,7 @@ function mostrarListaMaquinas(maquinas) {
                         </div>
                         <p class="maquina-modelo">${maquina.modelo || 'Sin modelo'}</p>
                         <p class="maquina-modelo">${maquina.matricula ? '🏷️ ' + maquina.matricula : 'Sin matrícula'}${maquina.tag_uid ? ' · 📡' : ''}</p>
-                        ${lineaInspeccion(maquina.inspeccion_valida_hasta)}
+                        ${maquina.calibracion_envio_id ? lineaCalibracion(maquina) : lineaInspeccion(maquina.inspeccion_valida_hasta)}
                         <p class="maquina-descripcion">${maquina.descripcion || 'Sin descripción'}</p>
                         <div class="maquina-stats" style="gap:6px;flex-wrap:wrap;">
                             <span class="badge-tipo ${tipoCls}">${tipoIcon} ${tipo}</span>
@@ -595,6 +595,15 @@ function lineaInspeccion(hasta) {
     if (fin < hoy) return `<p class="maquina-modelo" style="color:#f87171;font-weight:600;">⛔ Inspección caducada (valía hasta ${texto}): bloqueada</p>`;
     if (quedan <= INSPECCION_MESES_AVISO) return `<p class="maquina-modelo" style="color:#fbbf24;font-weight:600;">⚠️ Inspección vence a final de ${texto}</p>`;
     return `<p class="maquina-modelo">🗓️ Inspección hasta ${texto}</p>`;
+}
+
+
+/** En calibración (app/calibracion.py): se vuelve a casa desde engastado, pasándola por un lector. */
+function lineaCalibracion(maquina) {
+    const s = maquina.calibracion_sustituta;
+    return s
+        ? `<p class="maquina-modelo" style="color:#60a5fa;font-weight:600;">🧪 En calibración · se usa la sustituta ${s}</p>`
+        : `<p class="maquina-modelo" style="color:#f87171;font-weight:600;">🧪 En calibración, sin sustituta: bloqueada</p>`;
 }
 
 

@@ -742,6 +742,8 @@ def _apply_migrations(db_path):
             )
 
     _migrar_ensayos_traccion(cur)
+    from app.calibracion import migrar as _migrar_calibracion
+    _migrar_calibracion(cur)
     from app.embalaje import SQL_MIGRACION as _sql_embalaje, migrar_columnas as _migrar_embalaje
     cur.executescript(_sql_embalaje)
     _migrar_embalaje(cur)

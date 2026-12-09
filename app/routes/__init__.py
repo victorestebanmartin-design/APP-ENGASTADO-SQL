@@ -32,6 +32,7 @@ def init_routes(app):
         archivos,
         puestos,
         maquinas_rfid,
+        calibracion,
         cable_colores,
         operarios,
         reports,

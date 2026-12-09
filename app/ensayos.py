@@ -151,7 +151,7 @@ def estado_clave(conn, maquina, matriz_id, ahora=None):
             if estado in ('ok', 'continuar'):
                 estado, vigente = 'falta', None
             if estado == 'falta':
-                motivo = 'regulacion'
+                motivo = ev['motivo'] if ev['motivo'] == 'cambio_herramienta' else 'regulacion'
 
     if estado == 'continuar' and vigente['fecha'][:10] != ahora.strftime('%Y-%m-%d'):
         estado, vigente = 'falta', None
@@ -162,6 +162,7 @@ _MOTIVOS_TEXTO = {
     'diaria': 'primer engaste del día',
     'mensual': 'primer engaste del mes',
     'regulacion': 'la máquina se ha regulado',
+    'cambio_herramienta': 'se ha cambiado la herramienta por la calibración',
     'repeticion': 'el supervisor ha pedido repetir el ensayo',
 }
 
@@ -310,7 +311,9 @@ def registrar_ensayo(conn, maquina_id, terminal, seccion, fuerza_n, operario,
     )
 
 
-def registrar_regulacion(conn, maquina_id, operario, comentario=None):
+def registrar_regulacion(conn, maquina_id, operario, comentario=None, motivo='regulacion'):
+    """Invalida el ensayo vigente. motivo 'cambio_herramienta': la herramienta
+    ha ido a calibración o ha vuelto (app/calibracion.py)."""
     maquina, _ = contexto(conn, maquina_id, None)
     if not maquina:
         raise EnsayoError('Máquina no encontrada', '', 404)
@@ -318,7 +321,8 @@ def registrar_regulacion(conn, maquina_id, operario, comentario=None):
         conn, tipo='regulacion',
         maquina_id=maquina['id'], maquina_nombre=maquina['nombre'],
         puesto_id=maquina.get('puesto_id'),
-        operario=operario or '(sin identificar)', motivo='regulacion',
+        operario=operario or '(sin identificar)',
+        motivo=motivo if motivo in ('regulacion', 'cambio_herramienta') else 'regulacion',
         comentario=(comentario or None),
     )
 

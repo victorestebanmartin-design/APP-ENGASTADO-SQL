@@ -6,6 +6,12 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.54.0 - 2026-12-09
+- Máquinas: desde el aviso de inspección se puede marcar la herramienta como «Enviada a calibración» y anotar la sustituta (número mrkTENCRIM y mes de su calibración). Sin sustituta la máquina queda bloqueada
+- Con sustituta, cada vez que se elige la máquina hay que confirmar en pantalla que se usa esa, y el report del carro lleva su matrícula
+- «Herramienta original devuelta»: se pasa la original por el lector de cualquier puesto (o lo confirma un supervisor con su clave) y se anota el mes nuevo de inspección
+- Cambiar a la sustituta o volver a la original pide repetir el ensayo de tracción si la máquina lo tiene
+
 ## 1.53.3 - 2026-12-09
 - Propuestas de engastado y de mangueras: la lista ya no se sale por la derecha con nombres de Excel largos; cada decisión (aprobada, rechazada, revertida, enviada desde PythonAnywhere) va en su recuadro de color y el resultado de cada cable en una pastilla
 

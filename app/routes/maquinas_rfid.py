@@ -61,11 +61,12 @@ def validar_inspeccion(crudo):
 
 @bp.route('/api/maquinas/<maquina_id>/inspeccion', methods=['GET'])
 def api_maquina_inspeccion(maquina_id):
-    """Lo que engastado pregunta al elegir máquina. Ver app/inspeccion.py."""
-    from app import inspeccion
+    """Lo que engastado pregunta al elegir máquina: la inspección o, si está
+    fuera, su envío a calibración. Ver app/inspeccion.py y app/calibracion.py."""
+    from app import calibracion
     try:
         with db.engine.connect() as conn:
-            return jsonify({'success': True, **inspeccion.estado_maquina(conn, maquina_id)})
+            return jsonify({'success': True, **calibracion.situacion(conn, maquina_id)})
     except Exception as e:
         return error_interno(e, 'Error al consultar la inspección')
 

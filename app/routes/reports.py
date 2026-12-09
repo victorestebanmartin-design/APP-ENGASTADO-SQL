@@ -251,6 +251,7 @@ def report_carros_bono(nombre_bono):
                     'operario': ' · '.join(p for p in (operario, numero) if p) if completado else '',
                     'maquina': _etiqueta_maquina(registro) if completado else '',
                     'maquina_sin_confirmar': completado and registro.get('maquina_origen') == 'sin_confirmar',
+                    'maquina_sustituta': completado and registro.get('maquina_origen') == 'sustituta',
                     'fecha': fecha,
                     'hora': hora,
                     'completado': completado,

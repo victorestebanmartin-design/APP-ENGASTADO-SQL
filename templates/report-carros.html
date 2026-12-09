@@ -264,7 +264,7 @@
                     <tr>
                         <td class="term">{{ fila.terminal }}</td>
                         <td class="center">{{ fila.crimps }}</td>
-                        <td>{{ fila.maquina or '—' }}{% if fila.maquina_sin_confirmar %} <span class="estado-pend">(sin confirmar)</span>{% endif %}</td>
+                        <td>{{ fila.maquina or '—' }}{% if fila.maquina_sin_confirmar %} <span class="estado-pend">(sin confirmar)</span>{% endif %}{% if fila.maquina_sustituta %} <span class="estado-pend">(sustituta, confirmada en pantalla)</span>{% endif %}</td>
                         <td>{{ fila.operario or '—' }}</td>
                         <td class="center">{{ fila.fecha or '—' }}</td>
                         <td class="center">{{ fila.hora or '—' }}</td>
