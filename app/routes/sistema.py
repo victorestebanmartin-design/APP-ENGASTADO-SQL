@@ -142,6 +142,18 @@ def _encontrar_git():
         if os.path.isfile(scoop_git):
             return scoop_git
 
+    # 5. Git instalado "solo para mi" por OTRO usuario del PC. En planta el
+    #    servidor puede correr como administrador (otra cuenta, otro
+    #    LOCALAPPDATA) mientras Git se instalo con la cuenta de todos los
+    #    dias: sin esto "Actualizar" decia que Git no estaba instalado.
+    if os.name == 'nt':
+        raiz_usuarios = os.path.join(os.environ.get('SystemDrive', 'C:') + os.sep, 'Users')
+        for sub in (('cmd', 'git.exe'), ('bin', 'git.exe')):
+            patron = os.path.join(raiz_usuarios, '*', 'AppData', 'Local', 'Programs', 'Git', *sub)
+            coincidencias = sorted(glob.glob(patron))
+            if coincidencias:
+                return coincidencias[0]
+
     return None
 
 
@@ -248,7 +260,9 @@ def api_comprobar_actualizaciones():
 
         def git(args):
             return subprocess.run(
-                [git_exe] + args,
+                # safe.directory: si el servidor corre con otra cuenta que
+                # la duena del repo, git se niega ('dubious ownership').
+                [git_exe, '-c', 'safe.directory=*'] + args,
                 cwd=base_dir,
                 capture_output=True, text=True, timeout=15
             )
@@ -321,7 +335,9 @@ def api_actualizar_sistema():
 
         def git(args):
             return subprocess.run(
-                [git_exe] + args,
+                # safe.directory: si el servidor corre con otra cuenta que
+                # la duena del repo, git se niega ('dubious ownership').
+                [git_exe, '-c', 'safe.directory=*'] + args,
                 cwd=base_dir,
                 capture_output=True, text=True, timeout=30
             )

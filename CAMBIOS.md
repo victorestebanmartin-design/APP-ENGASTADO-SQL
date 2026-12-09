@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.53.1 - 2026-12-09
+- Admin → Servidor → «Actualizar la app» ya no dice que Git no está instalado cuando el servidor arranca como administrador
+
 ## 1.53.0 - 2026-12-09
 - En PythonAnywhere los administradores entran con su usuario y contraseña de planta, como aquí, y así aprueban propuestas
 - La web de PythonAnywhere es privada: sin acceso solo se ve la Visualización. El acceso se pide desde la propia web (nombre y para qué) o se entra con un código, y siempre caduca
