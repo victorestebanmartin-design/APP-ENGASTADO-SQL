@@ -240,6 +240,17 @@ def test_un_fallo_al_mandar_solo_se_avisa(emisor, monkeypatch):
     assert espejo_paw.hacer_ronda(emisor)['ok']
 
 
+def test_adelantar_acorta_la_espera_una_vez(monkeypatch):
+    import threading
+    monkeypatch.setattr(espejo_paw, '_PRISA', threading.Event())
+    monkeypatch.setattr(espejo_paw, 'ESPERA_ADELANTO_S', 0)
+    assert espejo_paw._esperar_turno(0) is False     # nadie lo ha pedido: turno normal
+    espejo_paw.adelantar()
+    espejo_paw.adelantar()                           # dos seguidas, una sola copia
+    assert espejo_paw._esperar_turno(0) is True
+    assert espejo_paw._esperar_turno(0) is False
+
+
 def test_sin_configurar_no_manda(emisor):
     for cambio, texto in (({'ESPEJO_PAW_MINUTOS': '0'}, 'ESPEJO_PAW_MINUTOS=0'),
                           ({'ESPEJO_PAW_URL': ''}, 'PA_DOMAIN'),

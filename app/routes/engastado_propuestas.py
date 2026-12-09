@@ -17,6 +17,7 @@ from flask import current_app, jsonify, render_template, request
 from sqlalchemy import text
 
 from app.auth import administrador_actual, sesion_admin_valida
+from app.espejo_paw import adelantar as adelantar_copia
 from app.engastado_bloqueos import aplicar_bloqueos, leer_cable, quitar_bloqueos, LADOS
 from app.excel_manager import invalidar_cache_excel
 from app.ficheros import reemplazar_con_reintento
@@ -174,6 +175,7 @@ def api_engastado_propuestas():
                         'cod_cable, cable_marca, elemento, serie) VALUES '
                         '(:propuesta, :archivo, :fila, :lado, :terminal, :cod_cable, :cable_marca, :elemento, :serie)'
                     ), dict(cable, propuesta=propuesta_id, archivo=archivo))
+        adelantar_copia()   # que se pueda aprobar desde PAW sin esperar
         return jsonify(success=True, id=propuesta_id), 201
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403
@@ -259,6 +261,7 @@ def resolver_propuesta_engastado(propuesta_id):
             from app.buzon_paw import encolar
             return encolar('engastado', propuesta_id, datos, responsable)
         aplicados = resolver_engastado(propuesta_id, datos.get('accion'), _decision(datos), responsable)
+        adelantar_copia()   # que PAW deje de enseñarla pendiente
         return jsonify(success=True, aplicados=aplicados)
     except RechazoResolver as exc:
         return jsonify(success=False, error=str(exc)), exc.codigo
@@ -318,6 +321,7 @@ def revertir_propuesta_engastado(propuesta_id):
                     'motivo': motivo})
                 for ruta, nuevo in escrituras:
                     _escribir_excel(ruta, nuevo, f'.backup_engastado_reversion_{propuesta_id}')
+        adelantar_copia()
         return jsonify(success=True)
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403

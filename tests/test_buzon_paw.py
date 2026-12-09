@@ -52,6 +52,20 @@ def test_en_paw_el_pin_solo_no_basta(app, admin_client, client):
     assert not buzon_paw.pendientes_para_planta(app)
 
 
+def test_en_planta_crear_y_resolver_adelantan_la_copia(app, admin_client, monkeypatch):
+    """Si no, PAW sigue enseñando pendiente lo ya resuelto hasta la copia
+    siguiente (15 min), y lo nuevo tarda en poder aprobarse allí."""
+    from app.routes import engastado_propuestas
+    llamadas = []
+    monkeypatch.setattr(engastado_propuestas, 'adelantar_copia', lambda: llamadas.append(1))
+    _, identificador, jefe = montar(app, admin_client)
+    assert len(llamadas) == 1                       # la propuesta nueva
+    assert resolver(jefe, identificador, accion='aprobar').status_code == 200
+    assert len(llamadas) == 2
+    assert resolver(jefe, identificador, accion='aprobar').status_code == 409
+    assert len(llamadas) == 2                       # lo que falla no manda nada
+
+
 def test_en_paw_no_se_revierte(app, admin_client):
     _, identificador, jefe = montar(app, admin_client)
     app.config['ESPEJO_RECEPTOR'] = True

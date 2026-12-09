@@ -418,6 +418,9 @@ función que el botón de Admin. Contesta el resultado y adelanta la copia.
 - **Idempotente por id** (`buzon_paw_aplicadas.json` en planta): si se pierde
   la respuesta, repetir no aplica dos veces.
 - Revertir no se hace desde PAW. Mangueras, de momento, tampoco.
+- Al revés, crear o resolver una propuesta en planta llama a
+  `espejo_paw.adelantar()`: la copia completa sale a los ~20 s y no a los
+  15 min, para que PAW no siga enseñando pendiente lo ya resuelto.
 - Lo vigila `tests/test_buzon_paw.py`.
 
 ## PAW es privada: solo la Visualización sin acceso

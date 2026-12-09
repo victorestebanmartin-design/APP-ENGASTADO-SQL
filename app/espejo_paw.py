@@ -71,6 +71,12 @@ ESPERA_ARRANQUE_S = 180
 _RONDA = threading.Lock()
 _RECEPCION = threading.Lock()
 
+# Resolver una propuesta en planta pide la copia completa ya (adelantar), sin
+# esperar a los 15 minutos: si no, PAW la sigue enseñando pendiente. Se espera
+# un poco antes de mandar para que varias seguidas vayan en una sola copia.
+_PRISA = threading.Event()
+ESPERA_ADELANTO_S = 20
+
 # Avance ya mirado: {fichero: (mtime, tamaño)}. Solo se vuelve a leer el que
 # cambia; la mayoría de las rondas no abren ningún fichero.
 _VISTOS = {}
@@ -597,7 +603,23 @@ def _bucle(app):
                 hacer_ronda_progreso(app)
         except Exception:
             app.logger.exception('Copia a PythonAnywhere: fallo en esta ronda (se reintenta)')
-        time.sleep(paso_s)
+        if _esperar_turno(paso_s):
+            ultima_completa = None
+
+
+def adelantar():
+    """Pide la copia completa cuanto antes (tras ``ESPERA_ADELANTO_S``). Sin
+    hilo de envío (PAW, tests, copia desactivada) no hace nada."""
+    _PRISA.set()
+
+
+def _esperar_turno(paso_s):
+    """Espera a la ronda siguiente. True si alguien ha pedido adelantar."""
+    if not _PRISA.wait(paso_s):
+        return False
+    time.sleep(ESPERA_ADELANTO_S)   # lo que se resuelva mientras va en la misma copia
+    _PRISA.clear()
+    return True
 
 
 def arrancar(app):

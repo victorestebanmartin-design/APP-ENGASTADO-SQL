@@ -10,6 +10,7 @@ from sqlalchemy import text
 from werkzeug.security import generate_password_hash
 
 from app.auth import requiere_pin_admin, administrador_actual, sesion_admin_valida
+from app.espejo_paw import adelantar as adelantar_copia
 from app.excel_manager import invalidar_cache_excel
 from app.ficheros import reemplazar_con_reintento
 from app.mangueras_editor import exportar_preparacion, leer_preparacion, reaplicar_cambios
@@ -190,6 +191,7 @@ def api_mangueras_propuestas():
                     'antes': json.dumps(antes['filas'], ensure_ascii=False),
                     'despues': json.dumps({'filas': despues['filas'], 'cambios': cambios}, ensure_ascii=False),
                     'original': original, 'sugerido': sugerido})
+        adelantar_copia()   # que PAW la vea sin esperar a la copia siguiente
         return jsonify(success=True, id=resultado.lastrowid), 201
     except PermissionError as exc:
         return jsonify(success=False, error=str(exc)), 403
@@ -326,6 +328,7 @@ def resolver_propuesta_mangueras(propuesta_id):
                     'responsable': responsable['id'], 'nombre': responsable['nombre'], 'fecha': _ahora_iso(),
                     'motivo': motivo, 'backup': os.path.basename(backup) if backup else None,
                     'sugerido_excel': sugerido_excel})
+        adelantar_copia()
         return jsonify(success=True)
     except _ExcelCambiado as exc:
         return jsonify(success=False, error=str(exc)), 409
@@ -392,6 +395,7 @@ def restaurar_propuesta_mangueras(propuesta_id):
                     'WHERE id=:id'
                 ), {'id': propuesta_id, 'responsable': responsable['id'], 'nombre': responsable['nombre'],
                     'fecha': _ahora_iso(), 'motivo': motivo})
+        adelantar_copia()
         return jsonify(success=True)
     except _ExcelCambiado as exc:
         return jsonify(success=False, error=str(exc)), 409

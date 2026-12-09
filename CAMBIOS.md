@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.53.2 - 2026-12-09
+- Al crear, aprobar, rechazar o revertir una propuesta en planta, PythonAnywhere se entera en menos de un minuto, sin esperar a la copia de cada 15 minutos.
+
 ## 1.53.1 - 2026-12-09
 - Admin → Servidor → «Actualizar la app» ya no dice que Git no está instalado cuando el servidor arranca como administrador
 
