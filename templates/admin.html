@@ -65,6 +65,14 @@
                     <a class="admin-nav-item" href="{{ url_for('main.mangueras_propuestas') }}" data-mangueras-pendientes title="Propuestas de mangueras pendientes de revisar"><span class="ico">🧵</span> Mangueras <span class="admin-nav-pendientes" data-contador-numero hidden></span></a>
                     <a class="admin-nav-item" href="{{ url_for('main.engastado_propuestas') }}" data-engastado-pendientes title="Propuestas de engastado pendientes de revisar"><span class="ico">🔧</span> Engastado <span class="admin-nav-pendientes" data-contador-numero hidden></span></a>
                     <a class="admin-nav-item" href="/calidad"><span class="ico">🛡️</span> Calidad (report) ↗</a>
+                    <a class="admin-nav-item" href="{{ url_for('main.admin_accesos_paw') }}" data-accesos-paw-pendientes title="Quién puede entrar en la web de PythonAnywhere"><span class="ico">🔑</span> Accesos a PAW <span class="admin-nav-pendientes" data-contador-numero hidden></span></a>
+                    <script>
+                    // Solicitudes de acceso a PythonAnywhere sin contestar (app/acceso_paw.py)
+                    fetch('/api/acceso-paw/pendientes').then(function (r) { return r.json(); }).then(function (d) {
+                      var n = document.querySelector('[data-accesos-paw-pendientes] [data-contador-numero]');
+                      if (n && d.success) { n.textContent = d.pendientes; n.hidden = !d.pendientes; }
+                    }).catch(function () {});
+                    </script>
                     </div>
                 </div>
                 <div class="admin-nav-grupo cerrado" data-grupo="sistema">
@@ -1121,7 +1129,7 @@
                     <!-- ===== COPIA EN PYTHONANYWHERE (app/espejo_paw.py) ===== -->
                     <div class="card">
                         <h2>🌐 Copia en PythonAnywhere</h2>
-                        <p class="instruccion">Cada pocos minutos se manda a la web de PythonAnywhere una copia de los datos para consultas y demostraciones. Los operarios van solo con su número: sin nombres, tarjetas ni claves. Lo que se cambie allí se pierde en la copia siguiente.</p>
+                        <p class="instruccion">Cada pocos minutos se manda a la web de PythonAnywhere una copia de los datos para consultas y demostraciones. Los operarios van solo con su número: sin nombres ni tarjetas. De los administradores va su contraseña cifrada, para que entren allí con su usuario y aprueben propuestas (se aplican aquí). Lo que se cambie allí se pierde en la copia siguiente. La web es privada: ver <a href="{{ url_for('main.admin_accesos_paw') }}">Accesos a PAW</a>.</p>
                         <div id="espejo-paw-estado" style="margin-top:12px;"><p class="instruccion">Cargando…</p></div>
                         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
                             <button type="button" id="espejo-paw-ahora" class="btn-primary">🌐 Mandar copia ahora</button>

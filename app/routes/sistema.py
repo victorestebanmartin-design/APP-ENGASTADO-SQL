@@ -3896,7 +3896,10 @@ def buzon_paw_pendientes():
     if rechazo:
         return rechazo
     from app.buzon_paw import pendientes_para_planta
-    return jsonify({'success': True, 'decisiones': pendientes_para_planta(current_app)})
+    from app.acceso_paw import contar_pendientes
+    # De paso, cuántas solicitudes de acceso esperan: el contador de Admin de planta
+    return jsonify({'success': True, 'decisiones': pendientes_para_planta(current_app),
+                    'solicitudes_acceso': contar_pendientes()})
 
 
 @bp.route('/api/internal/buzon-paw/resultado', methods=['POST'])

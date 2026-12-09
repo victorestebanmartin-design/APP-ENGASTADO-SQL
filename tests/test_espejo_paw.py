@@ -72,6 +72,24 @@ def test_no_sale_ningun_nombre_tarjeta_ni_clave(app, tmp_path):
             assert secreto not in nombre, nombre
 
 
+def test_solo_los_administradores_conservan_el_hash_de_su_clave(app, tmp_path):
+    """Para entrar en PAW con su usuario y aprobar propuestas (app/buzon_paw.py).
+    El hash, nunca la clave; y la tarjeta tampoco."""
+    data = _planta(app, tmp_path)
+    with closing(sqlite3.connect(os.path.join(data, 'engastado.db'))) as c:
+        c.execute("INSERT INTO operarios (id, nombre, tag_uid, clave_personal_hash, modulos_permitidos) "
+                  "VALUES ('cccc3333', 'Jefa Planta', 'UID-JEFA', 'pbkdf2:hash-jefa', '[\"admin\"]')")
+        c.commit()
+    paquete, _ = espejo_paw.preparar_paquete(data)
+    ruta = tmp_path / 'copia.db'
+    ruta.write_bytes(_todo_el_texto(paquete)['engastado.db'])
+    with closing(sqlite3.connect(ruta)) as c:
+        claves = dict(c.execute('SELECT id, clave_personal_hash FROM operarios').fetchall())
+        assert claves['cccc3333'] == 'pbkdf2:hash-jefa'
+        assert claves['aaaa1111'] is None
+        assert c.execute("SELECT tag_uid FROM operarios WHERE id='cccc3333'").fetchone() == (None,)
+
+
 def test_los_operarios_quedan_con_su_numero(app, tmp_path):
     paquete, _ = espejo_paw.preparar_paquete(_planta(app, tmp_path))
     ruta = tmp_path / 'copia.db'

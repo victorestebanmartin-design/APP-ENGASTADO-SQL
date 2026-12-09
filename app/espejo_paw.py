@@ -178,6 +178,15 @@ def _tapar_texto(valor, reemplazos):
     return valor
 
 
+def _es_admin(modulos_permitidos):
+    """1 si el operario tiene el módulo Administración (JSON de la columna)."""
+    try:
+        lista = json.loads(modulos_permitidos) if modulos_permitidos else None
+    except (TypeError, ValueError):
+        return 0
+    return int(isinstance(lista, list) and 'admin' in lista)
+
+
 def anonimizar_db(ruta):
     """Anonimiza en el sitio la BD de ``ruta`` (¡una copia, nunca la de
     planta!). Devuelve el mapa {nombre: alias} para usarlo en los JSON."""
@@ -189,6 +198,7 @@ def anonimizar_db(ruta):
         reemplazos = _reemplazos(mapa)
         conn.create_function('tapar_nombre', 1, lambda v: _tapar_nombre(v, mapa),
                              deterministic=True)
+        conn.create_function('es_admin', 1, _es_admin, deterministic=True)
         conn.create_function('tapar_texto', 1,
                              lambda v: _tapar_texto(v, reemplazos) if isinstance(v, str) else v,
                              deterministic=True)
@@ -209,6 +219,11 @@ def anonimizar_db(ruta):
                 if col in cols:
                     no_nulo, defecto = cols[col]
                     valor = 'NULL' if not no_nulo else (defecto if defecto is not None else "''")
+                    if col == 'clave_personal_hash':
+                        # Solo los administradores conservan el hash de su
+                        # contraseña: así entran en PAW como en planta y
+                        # aprueban propuestas por el buzón (app/buzon_paw.py).
+                        valor = f'CASE WHEN es_admin(modulos_permitidos) THEN {col} ELSE {valor} END'
                     sets.append(f'{col} = {valor}')
             conn.execute('UPDATE operarios SET ' + ', '.join(sets))
         if 'operario_tag_capturas' in tablas:

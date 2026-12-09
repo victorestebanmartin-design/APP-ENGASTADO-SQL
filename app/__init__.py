@@ -915,6 +915,11 @@ def create_app(config_class=Config):
     from app import routes
     routes.init_routes(app)
 
+    # En PythonAnywhere la web es privada: sin acceso solo se ve la
+    # Visualización (app/acceso_paw.py). En planta no hace nada.
+    from app.acceso_paw import instalar as _instalar_acceso_paw
+    _instalar_acceso_paw(app)
+
     # Etiquetas de herramienta puestas a mano en un canal del PTL antes de que
     # subieran solas a su máquina (app/routes/maquinas_rfid.py). Nunca para el
     # arranque.

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  {% include '_head_pwa.html' %}
+  <title>Accesos a PythonAnywhere — COJOsw</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style-admin.css') }}">
+  <style>
+    .ap-tabla { width: 100%; border-collapse: collapse; font-size: .92em; }
+    .ap-tabla th { text-align: left; color: #94a3b8; font-weight: 600; font-size: .8em; text-transform: uppercase;
+                   padding: 8px; border-bottom: 1px solid rgba(148,163,184,.2); }
+    .ap-tabla td { padding: 10px 8px; border-bottom: 1px solid rgba(148,163,184,.1); vertical-align: top; }
+    .ap-tabla small { display: block; color: #94a3b8; }
+    .ap-acciones { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .ap-vacio { color: #94a3b8; padding: 10px 0; }
+    .ap-fila { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .ap-fila input { flex: 1 1 220px; }
+    .ap-codigo { font-family: 'DM Mono', monospace; font-size: 1.6em; letter-spacing: 3px; margin: 14px 0 4px;
+                 padding: 12px 16px; background: rgba(59,130,246,.12); border-radius: 10px; display: inline-block; }
+    select, .ap-fila input { background: #0f172a; color: #f1f5f9; border: 1px solid rgba(148,163,184,.3);
+                             border-radius: 8px; padding: 8px 10px; font: inherit; }
+    .ap-n { background: #ef4444; color: #fff; border-radius: 999px; padding: 0 8px; font-size: .8em; margin-left: 6px; }
+  </style>
+</head>
+<body>
+{% include '_version_badge.html' %}
+<div class="admin-app">
+  <header class="admin-topbar">
+    <a href="{{ url_for('main.modules') }}" class="admin-logo">COJO<span class="sw">sw</span></a>
+    <div class="admin-topbar-title">Accesos a PythonAnywhere</div>
+    <div class="admin-topbar-spacer"></div>
+    <a href="{{ url_for('main.admin') }}" class="admin-back">&larr; Administraci&oacute;n</a>
+  </header>
+
+  <main class="admin-content" style="max-width:1100px;margin:0 auto;width:100%;">
+    <div class="admin-section-head">
+      <h1>Accesos a PythonAnywhere</h1>
+      <p>La web de PythonAnywhere es privada: sin acceso solo se ve la Visualización.
+        {% if en_paw %}Estás en la propia web de PythonAnywhere.{% else %}Desde aquí se gestiona la de PythonAnywhere: los cambios van allí al momento.{% endif %}
+        Cada acceso caduca; al caducar, quien lo tenía vuelve a la pantalla de pedirlo.</p>
+    </div>
+    <p id="ap-status" class="mensaje error hidden" role="status" aria-live="polite"></p>
+
+    <div class="card">
+      <h2>Solicitudes pendientes<span class="ap-n" id="ap-n" hidden></span></h2>
+      <div id="ap-pendientes"><p class="ap-vacio">Cargando…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>Crear un código</h2>
+      <p class="instruccion">Para dárselo a alguien por Teams o por teléfono. Solo se ve ahora: apúntalo.</p>
+      <form id="ap-form-codigo" class="ap-fila">
+        <input id="ap-codigo-nombre" maxlength="80" placeholder="Para quién (nombre)" required>
+        <select id="ap-codigo-duracion" data-duraciones></select>
+        <button type="submit" class="btn-primary">Crear código</button>
+      </form>
+      <div id="ap-codigo-nuevo" hidden>
+        <div class="ap-codigo" id="ap-codigo-texto"></div>
+        <p class="instruccion" id="ap-codigo-caduca"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Accesos vivos</h2>
+      <div id="ap-accesos"><p class="ap-vacio">Cargando…</p></div>
+    </div>
+
+    <div class="card">
+      <h2>Contestadas hace poco</h2>
+      <div id="ap-resueltas"><p class="ap-vacio">Cargando…</p></div>
+    </div>
+  </main>
+  <p class="mensaje ep-toast" id="ap-toast" role="status" aria-live="polite"></p>
+</div>
+<script src="{{ url_for('static', filename='js/accesos-paw.js') }}"></script>
+</body>
+</html>

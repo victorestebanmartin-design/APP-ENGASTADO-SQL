@@ -6,8 +6,13 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.53.0 - 2026-12-09
+- En PythonAnywhere los administradores entran con su usuario y contraseña de planta, como aquí, y así aprueban propuestas
+- La web de PythonAnywhere es privada: sin acceso solo se ve la Visualización. El acceso se pide desde la propia web (nombre y para qué) o se entra con un código, y siempre caduca
+- Admin → Accesos a PAW, aquí y en PythonAnywhere: aprobar o rechazar solicitudes eligiendo cuánto dura (1 día, 1 semana, 2 semanas, 1 mes, 3 meses, 6 meses o 1 año), crear códigos y retirar accesos
+
 ## 1.52.0 - 2026-12-09
-- Las propuestas de engastado se pueden aprobar o rechazar desde PythonAnywhere: con el PIN de Administración y tu número de empleado, la decisión llega al servidor de planta en un minuto o dos y se aplica allí, quedando apuntado que se decidió desde PythonAnywhere
+- Las propuestas de engastado se pueden aprobar o rechazar desde PythonAnywhere: la decisión llega al servidor de planta en un minuto o dos y se aplica allí, quedando apuntado que se decidió desde PythonAnywhere
 
 ## 1.51.1 - 2026-12-04
 - Puestos con TV (como punteras): la Visualización sale sola en la TV a pantalla completa al encender el PC, con los dos bonos uno al lado del otro. Si la TV se apaga no tapa el puesto, y al volver se recoloca sola; si alguna vez se descoloca, doble clic en el icono «Visualizacion TV» del escritorio

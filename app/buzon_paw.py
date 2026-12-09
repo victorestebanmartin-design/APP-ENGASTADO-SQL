@@ -5,23 +5,22 @@ La copia de app/espejo_paw.py va en un solo sentido (planta → PAW) y PAW se
 sustituye entera cada pocos minutos. Esto es la única vuelta, y solo para esa
 acción:
 
-**En PAW.** Con el PIN de Administración de PAW y el número de empleado de
-quien decide, «Aprobar» o «Rechazar» no toca la copia ni el Excel: apunta la
-decisión en ``data/buzon_paw.json``. Ese fichero no viaja en la copia, así que
-la copia siguiente no lo borra. La propuesta se ve como «Enviada a planta».
+**En PAW.** El administrador entra con su usuario y su contraseña de planta
+(la copia conserva el hash de la contraseña solo de los administradores, ver
+``anonimizar_db``). «Aprobar» o «Rechazar» no toca la copia ni el Excel: apunta
+la decisión, con su id de operario, en ``data/buzon_paw.json``. Ese fichero no
+viaja en la copia, así que la copia siguiente no lo borra. La propuesta se ve
+como «Enviada a planta».
 
 **En planta.** Un hilo pregunta a PAW cada ``BUZON_PAW_SEGUNDOS`` (60) si hay
 decisiones nuevas. Planta llama a PAW, no al revés: planta no abre ningún
-puerto. Por cada una busca al operario real por su número de empleado, mira que
-sea administrador y la aplica con ``resolver_engastado``, la misma función que
-el botón de Admin. Contesta a PAW cómo ha ido y adelanta la copia para que se
-vea enseguida.
+puerto. Por cada una vuelve a mirar que ese operario siga siendo administrador
+y la aplica con ``resolver_engastado``, la misma función que el botón de
+Admin. Contesta a PAW cómo ha ido y adelanta la copia para que se vea enseguida.
 
-Lo decidió planta: en PAW nadie puede entrar con su clave personal (la copia
-las quita), así que vale el PIN de PAW más el número de empleado, y planta se
-fía de ese número. Por eso queda escrito en la propuesta que se decidió desde
-PythonAnywhere. Cada decisión lleva un id: si se corta la red a mitad, al
-reintentar no se aplica dos veces (``buzon_paw_aplicadas.json``, en planta).
+En la propuesta queda escrito que se decidió desde PythonAnywhere. Cada
+decisión lleva un id: si se corta la red a mitad, al reintentar no se aplica
+dos veces (``buzon_paw_aplicadas.json``, en planta).
 """
 import json
 import os
@@ -71,46 +70,31 @@ def _ultima_de(decisiones, tipo, propuesta_id):
     return None
 
 
-def _numero_empleado(datos):
-    numero = datos.get('numero_empleado')
-    if isinstance(numero, int):
-        numero = str(numero)
-    if not isinstance(numero, str) or not numero.strip() or len(numero.strip()) > 20:
-        raise ValueError('Escribe tu número de empleado.')
-    return numero.strip()
+def encolar(tipo, propuesta_id, datos, responsable):
+    """Ruta de resolver en PAW: apunta la decisión en el buzón (202).
 
-
-def encolar_desde_peticion(tipo, propuesta_id, datos):
-    """Ruta de resolver en PAW: apunta la decisión en el buzón (202)."""
-    from app.auth import sesion_admin_valida
-    from app.routes.base import db, modulos_permitidos_de
+    ``responsable`` es el administrador que ha entrado con su contraseña."""
+    from app.routes.base import db
     from app.routes.mangueras_propuestas import comentario_opcional
-    if not sesion_admin_valida():
-        return jsonify(success=False, error='Entra en Administración de PythonAnywhere con su PIN.'), 401
     accion = datos.get('accion')
     if accion not in ('aprobar', 'rechazar'):
         raise ValueError('Indica la decision.')
     motivo = comentario_opcional(datos)
-    numero = _numero_empleado(datos)
 
     with db.engine.connect() as conn:
         propuesta = conn.execute(text(f'SELECT * FROM {tipo}_propuestas WHERE id=:id'),
                                  {'id': propuesta_id}).mappings().first()
-        operario = conn.execute(text(
-            'SELECT id, modulos_permitidos FROM operarios WHERE numero_empleado=:n AND activo=1'
-        ), {'n': numero}).mappings().first()
     if not propuesta:
         return jsonify(success=False, error='Propuesta no encontrada.'), 404
     if propuesta['estado'] != 'pendiente':
         return jsonify(success=False, error='La propuesta ya fue resuelta.'), 409
-    if not operario or 'admin' not in (modulos_permitidos_de(operario['modulos_permitidos']) or set()):
-        return jsonify(success=False, error=f'El nº de empleado {numero} no es administrador en planta.'), 403
-    if propuesta['autor_id'] == operario['id']:
+    if propuesta['autor_id'] == responsable['id']:
         return jsonify(success=False, error='No puedes resolver tu propia propuesta.'), 403
 
     decision = {
         'id': uuid.uuid4().hex, 'tipo': tipo, 'propuesta_id': propuesta_id,
-        'accion': accion, 'motivo': motivo, 'numero_empleado': numero,
+        'accion': accion, 'motivo': motivo,
+        'operario_id': responsable['id'], 'operario_nombre': responsable['nombre'],
         'pedida_at': _ahora(), 'estado': 'pendiente', 'resuelta_at': None, 'mensaje': None,
     }
     ya_pedida = []
@@ -142,7 +126,7 @@ def anotar_en_propuestas(tipo, propuestas):
         decision = _ultima_de(decisiones, tipo, propuesta['id'])
         if decision and propuesta['estado'] == 'pendiente':
             propuesta['buzon'] = {k: decision[k] for k in
-                                  ('estado', 'accion', 'numero_empleado', 'pedida_at', 'resuelta_at', 'mensaje')}
+                                  ('estado', 'accion', 'operario_nombre', 'pedida_at', 'resuelta_at', 'mensaje')}
 
 
 def pendientes_para_planta(app):
@@ -215,12 +199,11 @@ def aplicar_decision(app, decision):
     else:
         with db.engine.connect() as conn:
             operario = conn.execute(text(
-                'SELECT id, nombre, modulos_permitidos FROM operarios '
-                'WHERE numero_empleado=:n AND activo=1'
-            ), {'n': str(decision.get('numero_empleado') or '')}).mappings().first()
+                'SELECT id, nombre, modulos_permitidos FROM operarios WHERE id=:id AND activo=1'
+            ), {'id': str(decision.get('operario_id') or '')}).mappings().first()
         if not operario or 'admin' not in (modulos_permitidos_de(operario['modulos_permitidos']) or set()):
             estado = 'fallida'
-            mensaje = f"El nº de empleado {decision.get('numero_empleado')} no es administrador en planta."
+            mensaje = f"{decision.get('operario_nombre') or 'Ese operario'} ya no es administrador en planta."
         else:
             comentario = (decision.get('motivo') or '').strip()
             motivo = ORIGEN + (': ' + comentario if comentario else '')
@@ -255,7 +238,9 @@ def hacer_ronda(app):
         estado = {'fecha': _ahora()}
         try:
             with app.app_context():
-                pendientes = _peticion(app, '/api/internal/buzon-paw').get('decisiones', [])
+                respuesta = _peticion(app, '/api/internal/buzon-paw')
+                pendientes = respuesta.get('decisiones', [])
+                estado['solicitudes_acceso'] = int(respuesta.get('solicitudes_acceso') or 0)
                 aplicadas = 0
                 for decision in pendientes:
                     resultado, mensaje = aplicar_decision(app, decision)

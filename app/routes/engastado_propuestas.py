@@ -111,15 +111,13 @@ def api_engastado_propuestas():
             por_propuesta.setdefault(cable['propuesta_id'], []).append(cable)
         for propuesta in propuestas:
             propuesta['cables'] = por_propuesta.get(propuesta['id'], [])
-        if current_app.config.get('ESPEJO_RECEPTOR'):
-            # PythonAnywhere: con el PIN se decide, y la decisión la aplica planta
+        remoto = bool(current_app.config.get('ESPEJO_RECEPTOR'))
+        if remoto:
+            # PythonAnywhere: se decide con el usuario de planta y la decisión
+            # la aplica planta (app/buzon_paw.py)
             from app.buzon_paw import anotar_en_propuestas
             anotar_en_propuestas('engastado', propuestas)
-            return jsonify(success=True, propuestas=propuestas, aprobar=bool(sesion_admin_valida()),
-                           remoto=True, recuperacion=False, operario_id=None,
-                           nombre='PythonAnywhere' + (' · PIN de Administración' if sesion_admin_valida() else ''),
-                           pendientes=sum(p['estado'] == 'pendiente' for p in propuestas))
-        return jsonify(success=True, propuestas=propuestas, aprobar=bool(administrador),
+        return jsonify(success=True, propuestas=propuestas, aprobar=bool(administrador), remoto=remoto,
                        recuperacion=bool(recuperacion), operario_id=identidad['id'],
                        nombre=identidad['nombre'],
                        pendientes=sum(p['estado'] == 'pendiente' for p in propuestas))
@@ -252,14 +250,14 @@ def resolver_engastado(propuesta_id, accion, motivo, responsable):
 def resolver_propuesta_engastado(propuesta_id):
     try:
         datos = _json_peticion()
-        if current_app.config.get('ESPEJO_RECEPTOR'):
-            # PythonAnywhere: no se escribe nada aquí, la decisión va al buzón
-            # y la aplica el servidor de planta (app/buzon_paw.py).
-            from app.buzon_paw import encolar_desde_peticion
-            return encolar_desde_peticion('engastado', propuesta_id, datos)
         responsable = administrador_actual()
         if not responsable:
             return jsonify(success=False, error='Entra en Admin con tu operario y contrasena para resolver propuestas.'), 401
+        if current_app.config.get('ESPEJO_RECEPTOR'):
+            # PythonAnywhere: no se escribe nada aquí, la decisión va al buzón
+            # y la aplica el servidor de planta (app/buzon_paw.py).
+            from app.buzon_paw import encolar
+            return encolar('engastado', propuesta_id, datos, responsable)
         aplicados = resolver_engastado(propuesta_id, datos.get('accion'), _decision(datos), responsable)
         return jsonify(success=True, aplicados=aplicados)
     except RechazoResolver as exc:

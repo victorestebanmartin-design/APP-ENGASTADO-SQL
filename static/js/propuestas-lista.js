@@ -50,7 +50,6 @@ window.listaPropuestas = function (config) {
   // En PythonAnywhere (remoto) la decisión no se aplica aquí: va al buzón y
   // la aplica el servidor de planta (app/buzon_paw.py).
   var remoto = false;
-  var numeroEmpleado = '';
   function enBuzon(p) { return p.buzon && (p.buzon.estado === 'pendiente' || p.buzon.estado === 'aplicada'); }
 
   function propia(p) { return identidadId != null && p.autor_id === identidadId; }
@@ -65,7 +64,7 @@ window.listaPropuestas = function (config) {
     if (!p.buzon) return '';
     var b = p.buzon;
     var que = b.accion === 'aprobar' ? 'Aprobar' : 'Rechazar';
-    var texto = b.estado === 'pendiente' ? que + ' enviado a planta por nº ' + b.numero_empleado + ' · ' + fecha(b.pedida_at) + ' — esperando a planta'
+    var texto = b.estado === 'pendiente' ? que + ' enviado a planta por ' + b.operario_nombre + ' · ' + fecha(b.pedida_at) + ' — esperando a planta'
       : b.estado === 'aplicada' ? (b.mensaje || 'Aplicada en planta') + ' — se verá al llegar la copia siguiente'
       : 'Planta no pudo aplicarla: ' + (b.mensaje || '') + ' — puedes volver a intentarlo';
     return '<div class="ep-decision">' + esc(texto) + '</div>';
@@ -168,14 +167,9 @@ window.listaPropuestas = function (config) {
       puedeAprobar = datos.aprobar;
       identidadId = datos.operario_id;
       remoto = !!datos.remoto;
-      document.getElementById('ep-identidad-actual').textContent = remoto ? datos.nombre
-        : datos.nombre + (datos.aprobar ? ' · Administración' : datos.recuperacion ? '' : ' · Operario');
-      var avisoAdmin = document.getElementById('ep-aviso-admin');
-      avisoAdmin.hidden = !!datos.aprobar;
-      if (remoto) {
-        var entrar = document.getElementById('ep-entrar');
-        if (entrar) entrar.textContent = 'entrar en Administración con el PIN de PythonAnywhere';
-      }
+      document.getElementById('ep-identidad-actual').textContent = datos.nombre +
+        (datos.aprobar ? ' · Administración' : datos.recuperacion ? '' : ' · Operario') + (remoto ? ' · PythonAnywhere' : '');
+      document.getElementById('ep-aviso-admin').hidden = !!datos.aprobar;
       estado.classList.add('hidden');
       contar();
       render();
@@ -187,25 +181,8 @@ window.listaPropuestas = function (config) {
 
   // Resuelve una o varias, de una en una: cada una es su propia escritura del
   // Excel, y si alguna falla las demás siguen.
-  // En remoto, quien decide escribe su nº de empleado: planta lo busca y
-  // comprueba que es administrador antes de aplicar nada.
-  function pedirNumeroEmpleado() {
-    var numero = window.prompt('Desde PythonAnywhere la decisión la aplica el servidor de planta.\n' +
-      'Escribe tu número de empleado (tienes que ser administrador en planta):', numeroEmpleado);
-    if (numero == null) return null;
-    numero = numero.trim();
-    if (!numero) { aviso('Sin número de empleado no se envía nada.', 'error'); return null; }
-    numeroEmpleado = numero;
-    return numero;
-  }
-
   async function ejecutar(ids, accion, comentario) {
     if (ocupado || !ids.length) return;
-    var numero = '';
-    if (remoto) {
-      numero = pedirNumeroEmpleado();
-      if (!numero) return;
-    }
     ocupado = true;
     pintarSeleccion();
     var verbo = VERBOS[accion];
@@ -217,8 +194,7 @@ window.listaPropuestas = function (config) {
         var url = config.api + '/' + ids[i] + (accion === deshacer.accion ? '/' + deshacer.accion : '/resolver');
         var respuesta = await fetch(url, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(remoto ? { accion: accion, motivo: comentario || '', numero_empleado: numero }
-            : { accion: accion, motivo: comentario || '' })
+          body: JSON.stringify({ accion: accion, motivo: comentario || '' })
         });
         var datos = await respuesta.json().catch(function () { return {}; });
         if (!respuesta.ok) throw new Error(datos.error || ('Error ' + respuesta.status));

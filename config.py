@@ -344,6 +344,9 @@ class Config:
     # Cada cuántos segundos planta recoge las decisiones tomadas en PAW sobre
     # propuestas de engastado (app/buzon_paw.py). 0 = nunca.
     BUZON_PAW_SEGUNDOS = os.environ.get('BUZON_PAW_SEGUNDOS', '60')
+    # Solo en PAW: la web es privada salvo la Visualización (app/acceso_paw.py).
+    # ACCESO_PAW=0 la deja abierta como antes.
+    ACCESO_PAW = os.environ.get('ACCESO_PAW', '1').strip().lower() not in ('0', 'false', 'no')
 
     @staticmethod
     def init_app(app):

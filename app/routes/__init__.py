@@ -45,6 +45,7 @@ def init_routes(app):
         embalaje,
         formacion,
         demo,
+        acceso_paw,
     )
 
     app.register_blueprint(bp)

@@ -372,7 +372,8 @@ para consultas y demostraciones. Arranca desde `run_sql.py`, como
 - **Anonimizar es la condición, no un extra.** Cada operario pasa a «Operario
   <nº empleado>» (sin número, «Operario ID <4 primeros del id>») en su ficha
   y en todas las copias del nombre (`COLUMNAS_NOMBRE`, y en texto libre tal
-  cual, en MAYÚSCULAS y palabra a palabra); tarjetas y claves fuera; después
+  cual, en MAYÚSCULAS y palabra a palabra); tarjetas y claves fuera (salvo el hash de la clave
+  de los administradores, ver «Buzón de PAW»); después
   `VACUUM`. Si añades una columna que guarde copiado un nombre, va a
   `COLUMNAS_NOMBRE`. Lo vigila `tests/test_espejo_paw.py`, que busca los
   nombres en bruto en todo el ZIP.
@@ -400,22 +401,47 @@ para consultas y demostraciones. Arranca desde `run_sql.py`, como
 
 ## Buzón de PAW: la única vuelta de PAW a planta
 
-En PAW, «Aprobar/Rechazar» una propuesta de engastado pide el PIN de PAW y el
-**nº de empleado** de quien decide, y no toca nada: apunta la decisión en
-`data/buzon_paw.json` (no viaja en la copia, así que la copia no lo borra).
-Planta pregunta a PAW cada `BUZON_PAW_SEGUNDOS` (60), busca al operario por su
-número, exige el módulo `admin` y aplica con `resolver_engastado`, la misma
+En PAW el administrador entra con **su usuario y su contraseña de planta**: la
+copia conserva `clave_personal_hash` solo de quien tiene el módulo `admin`
+(`_es_admin` en `anonimizar_db`; el resto, sin clave). «Aprobar/Rechazar» una
+propuesta de engastado no toca nada allí: apunta la decisión, con el id del
+operario, en `data/buzon_paw.json` (no viaja en la copia, así que la copia no
+lo borra). El PIN solo de PAW no basta para aprobar.
+Planta pregunta a PAW cada `BUZON_PAW_SEGUNDOS` (60), vuelve a mirar que ese
+operario siga teniendo `admin` y aplica con `resolver_engastado`, la misma
 función que el botón de Admin. Contesta el resultado y adelanta la copia.
 
 - **Planta llama, PAW no.** Planta no abre puertos; si no hay internet, las
   decisiones esperan en PAW.
-- **El nº de empleado no se puede verificar** (en PAW no hay claves
-  personales): lo decidió planta. Por eso el comentario queda como «Desde
-  PythonAnywhere: …».
+- El comentario queda como «Desde PythonAnywhere: …», con el nombre real de
+  planta como responsable.
 - **Idempotente por id** (`buzon_paw_aplicadas.json` en planta): si se pierde
   la respuesta, repetir no aplica dos veces.
 - Revertir no se hace desde PAW. Mangueras, de momento, tampoco.
 - Lo vigila `tests/test_buzon_paw.py`.
+
+## PAW es privada: solo la Visualización sin acceso
+
+`app/acceso_paw.py` pone una puerta (`before_request`) que solo actúa con
+`ESPEJO_RECEPTOR` (y `ACCESO_PAW` no a 0). Sin acceso vivo, cualquier ruta
+manda a `/acceso` (o 401 con `acceso_requerido` en la API).
+
+- **Abierto:** la Visualización y lo que lee (GET de `/api/bonos*` y
+  `/api/excel/*`), `/static`, `/acceso*`, `/api/internal/*` (con su token),
+  `/admin/login` y `/admin/pin`. Si la Visualización empieza a leer otra ruta,
+  añádela a `es_publica` o en PAW saldrá vacía.
+- **Entra** quien tenga sesión de Administración o la cookie de un acceso
+  vivo. Un acceso sale de una **solicitud** aprobada (el navegador que la pidió
+  entra solo, sin código) o de un **código** creado en Admin. Siempre caduca
+  (`DURACIONES`) y se puede retirar.
+- **Se contesta en los dos sitios:** Admin → Accesos a PAW. En planta, la
+  pantalla pasa cada petición a PAW por `/api/internal/acceso-paw` (token), y
+  firma como «Admin de planta»: a PAW no viaja ningún nombre real. El contador
+  de planta llega con la ronda del buzón (`solicitudes_acceso`).
+- Los secretos se guardan solo como sha256 (son aleatorios, no claves de
+  personas) en `data/acceso_paw.json`, que no viaja en la copia. En el modo
+  práctica se usa el de `DATA_DIR_REAL`.
+- Lo vigila `tests/test_acceso_paw.py`.
 
 ## Órdenes con el número repetido
 
