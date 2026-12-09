@@ -143,9 +143,12 @@ puesto y no crea login.
   NFC: matrícula siempre `PREFIJO_SUSTITUTA` + número, se confirma en pantalla
   cada vez y el report guarda su matrícula con `maquina_origen='sustituta'`
   (lo decide el servidor, no la pantalla). Caduca con su propio mes.
-  La original vuelve pasando por **cualquier** lector (lectura de menos de
-  `MINUTOS_LECTURA_DEVOLUCION`) o con supervisor (`ensayos_supervisor`, usuario
-  y clave), y anotando el mes nuevo. `maquinas_calibracion` solo admite
+  La original vuelve pasando por el lector **de su puesto**: si ese contesta, el
+  servidor rechaza cualquier otro (409). Solo si no contesta se elige otro, y
+  cuenta la lectura posterior a empezar la espera (`since`) y de menos de
+  `SEGUNDOS_LECTURA_DEVOLUCION`: una lectura de otro operario en otro puesto, o
+  de antes, no puede devolverla. Sin lector, supervisor (`ensayos_supervisor`,
+  usuario y clave). Siempre con el mes nuevo, que se pide antes de leer. `maquinas_calibracion` solo admite
   inserciones; `maquinas.calibracion_envio_id` apunta al envío abierto. Cambiar
   de herramienta mete una `regulacion` con motivo `cambio_herramienta` en
   `ensayos_traccion`: hay que volver a ensayar.

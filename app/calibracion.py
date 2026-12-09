@@ -10,9 +10,10 @@ pulsa «Enviada a calibración» en el aviso de engastado. Desde ese momento:
     pantalla que se está usando esa, y el report lo dice. Su matrícula es
     siempre PREFIJO_SUSTITUTA + número; se anota solo el número y el mes de
     su calibración, que avisa y caduca igual que la inspección de la original.
-  - Al volver la original se pasa por un lector (cualquiera de la planta) o, si
-    no hay lector que valga, la confirma un supervisor con su usuario y clave.
-    Se anota el mes nuevo de inspección y la máquina vuelve a la normalidad.
+  - Al volver la original se pasa por el lector del puesto. Solo si ese no
+    contesta se elige otro, con unos segundos para pasarla; sin ninguno, la
+    confirma un supervisor con su usuario y clave. Se anota el mes nuevo de
+    inspección y la máquina vuelve a la normalidad.
 
 Cambiar de herramienta invalida el ensayo de tracción vigente (si la máquina
 lo tiene configurado): engasta otra herramienta, hay que ensayarla.
@@ -31,9 +32,11 @@ from app import inspeccion
 
 PREFIJO_SUSTITUTA = 'mrkTENCRIM'
 
-# Una lectura de la original vale como «ha vuelto» durante este tiempo: le da
-# tiempo a pasarla por el lector de otro puesto y volver a este a terminar.
-MINUTOS_LECTURA_DEVOLUCION = 10
+# Devolver la original: desde que la pantalla pide pasarla hay estos segundos
+# para hacerlo. Y la lectura vale como «ha vuelto» solo un rato corto, para que
+# una de antes, o de otro operario en otro puesto, no cuente.
+SEGUNDOS_ESPERA_LECTOR = 30
+SEGUNDOS_LECTURA_DEVOLUCION = 120
 
 TIPOS = ('enviada', 'sustituta', 'devuelta')
 

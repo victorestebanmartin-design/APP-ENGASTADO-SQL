@@ -3,8 +3,11 @@ Rutas de la herramienta enviada a calibración y su sustituta (la lógica está 
 app/calibracion.py). Las usa engastado desde el aviso de inspección.
 
 Enviar y registrar la sustituta lo puede hacer cualquier operario. Devolver la
-original pide pasarla por un lector, el de cualquier puesto, o, si no hay
-lector que valga, que la confirme un supervisor con su usuario y clave.
+original pide pasarla por el lector de SU puesto. Solo si ese lector no está
+disponible se elige otro, y desde ese momento hay unos segundos para pasarla
+(SEGUNDOS_ESPERA_LECTOR): una lectura de antes, o de un lector que no se ha
+elegido, no vale, aunque sea de esa máquina. Sin ningún lector, la confirma un
+supervisor con su usuario y clave.
 """
 from datetime import datetime, timedelta
 
@@ -29,18 +32,47 @@ def _datos():
     return datos, operario, (datos.get('puesto_id') or '').strip()[:80] or None
 
 
-def _ultima_lectura(maquina_id):
-    """Hora (iso) de la última vez que la máquina pasó por cualquier lector."""
-    lecturas = _json_cargar(_lecturas_file(), {}) or {}
-    horas = [l.get('ts') or '' for l in lecturas.values()
-             if isinstance(l, dict) and l.get('maquina_id') == maquina_id]
-    return max(horas) if horas else None
+def _lectores_vivos():
+    """{puesto_id: nombre del puesto} de los lectores que contestan ahora."""
+    from app.routes.pick_to_light import _placa_en_contacto
+    from app.routes.sistema import _rfid_load_devices
+    vivos = {}
+    for device_id, dev in (_rfid_load_devices() or {}).items():
+        if dev.get('puesto_id') and _placa_en_contacto(device_id):
+            vivos[dev['puesto_id']] = dev.get('puesto_nombre') or dev['puesto_id']
+    return vivos
 
 
-def _leida_hace_poco(maquina_id):
-    ts = _ultima_lectura(maquina_id)
-    limite = (datetime.now() - timedelta(minutes=calibracion.MINUTOS_LECTURA_DEVOLUCION)).isoformat()
-    return bool(ts and ts >= limite)
+def _lectura_valida(maquina_id, lector, since):
+    """La máquina ha pasado por el lector de ese puesto después de 'since' y hace
+    menos de SEGUNDOS_LECTURA_DEVOLUCION."""
+    if not lector:
+        return False
+    lectura = (_json_cargar(_lecturas_file(), {}) or {}).get(lector)
+    if not isinstance(lectura, dict) or lectura.get('maquina_id') != maquina_id:
+        return False
+    ts = lectura.get('ts') or ''
+    limite = (datetime.now() - timedelta(seconds=calibracion.SEGUNDOS_LECTURA_DEVOLUCION)).isoformat()
+    return ts >= limite and (not since or ts > since)
+
+
+@bp.route('/api/maquinas/calibracion/lectores', methods=['GET'])
+def api_calibracion_lectores():
+    """Para devolver la original: si el lector del puesto contesta, ese y nada
+    más; si no, los otros que contestan, para elegir uno."""
+    puesto_id = (request.args.get('puesto_id') or '').strip()
+    try:
+        vivos = _lectores_vivos()
+        return jsonify({
+            'success': True,
+            'ahora': datetime.now().isoformat(),
+            'segundos': calibracion.SEGUNDOS_ESPERA_LECTOR,
+            'propio': puesto_id if puesto_id in vivos else None,
+            'otros': [] if puesto_id in vivos else
+                     [{'puesto_id': p, 'nombre': n} for p, n in sorted(vivos.items(), key=lambda x: x[1])],
+        })
+    except Exception as e:
+        return error_interno(e)
 
 
 @bp.route('/api/maquinas/<maquina_id>/calibracion/enviar', methods=['POST'])
@@ -74,13 +106,11 @@ def api_calibracion_sustituta(maquina_id):
 
 @bp.route('/api/maquinas/<maquina_id>/calibracion/lectura', methods=['GET'])
 def api_calibracion_lectura(maquina_id):
-    """Lo que sondea engastado mientras espera la original: ¿ha pasado por algún
-    lector después de 'since'? Cualquier lector vale, no solo el del puesto."""
+    """Lo que sondea engastado mientras espera la original en el lector elegido."""
     try:
+        lector = (request.args.get('lector') or '').strip()
         since = (request.args.get('since') or '').strip()
-        ts = _ultima_lectura(maquina_id)
-        return jsonify({'success': True, 'ahora': datetime.now().isoformat(),
-                        'leida': bool(ts and since and ts > since)})
+        return jsonify({'success': True, 'leida': bool(since) and _lectura_valida(maquina_id, lector, since)})
     except Exception as e:
         return error_interno(e)
 
@@ -88,8 +118,12 @@ def api_calibracion_lectura(maquina_id):
 @bp.route('/api/maquinas/<maquina_id>/calibracion/devolver', methods=['POST'])
 def api_calibracion_devolver(maquina_id):
     """La original ha vuelto. Con usuario y clave la confirma un supervisor; sin
-    ellos, tiene que haber pasado por un lector hace poco."""
+    ellos, tiene que haber pasado hace nada por el lector elegido ('lector', el
+    puesto del lector, y 'since', desde cuándo se espera). Si el lector del
+    puesto contesta, solo vale ese."""
     datos, operario, puesto_id = _datos()
+    lector = (datos.get('lector') or '').strip()
+    since = (datos.get('since') or '').strip()
     try:
         supervisor = None
         if (datos.get('usuario') or '').strip():
@@ -101,12 +135,16 @@ def api_calibracion_devolver(maquina_id):
                 raise calibracion.CalibracionError(f"{op['nombre']} no tiene permiso de supervisor",
                                                    'Admin → Operarios → Módulos permitidos', 403)
             supervisor, via = op['nombre'], 'supervisor'
-        elif _leida_hace_poco(maquina_id):
-            via = 'rfid'
         else:
-            raise calibracion.CalibracionError(
-                'No consta que la herramienta original haya pasado por un lector',
-                'Pásala por el lector de este puesto o de otro, o que lo confirme un supervisor', 403)
+            if puesto_id and lector != puesto_id and puesto_id in _lectores_vivos():
+                raise calibracion.CalibracionError(
+                    'El lector de este puesto funciona: la original se pasa por ese',
+                    'Pásala por el lector de tu puesto', 409)
+            if not _lectura_valida(maquina_id, lector, since):
+                raise calibracion.CalibracionError(
+                    'No consta que la herramienta original haya pasado por el lector elegido',
+                    'Pásala por el lector cuando lo pida la pantalla, o que lo confirme un supervisor', 403)
+            via = 'rfid'
         with db.engine.begin() as conn:
             calibracion.devolver(conn, maquina_id, datos.get('inspeccion'), operario, via,
                                  supervisor=supervisor, puesto_id=puesto_id)

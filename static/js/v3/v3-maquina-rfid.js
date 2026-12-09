@@ -345,125 +345,208 @@ function _panelCalibracion(maquina, d) {
 
 
 /**
- * Ha vuelto la original: pasarla por un lector (el de cualquier puesto) o, sin
- * lector que valga, que lo confirme un supervisor. Después, el mes nuevo de
- * inspección. Devuelve {situacion, via} o null si se cancela.
+ * Ha vuelto la original. Primero el mes nuevo de inspección; después pasarla
+ * por el lector de ESTE puesto. Solo si ese no contesta se elige otro, y desde
+ * ese momento hay unos segundos para pasarla: así no cuenta una lectura de otro
+ * operario en otro puesto. Sin ningún lector (o máquina sin etiqueta) lo
+ * confirma un supervisor. 'yaLeida': acaba de pasar por el lector del puesto.
+ * Devuelve {situacion, via} o null si se cancela.
  */
 function _panelDevolucion(maquina, yaLeida) {
-    const base = `/api/maquinas/${encodeURIComponent(maquina.id)}/calibracion/lectura`;
-    const conEtiqueta = !!maquina.tag_uid;
+    const id = encodeURIComponent(maquina.id);
+    const puestoId = (puestoSeleccionado && puestoSeleccionado.id) || '';
     const overlay = _overlayCalibracion(`
         <div style="font-size:3em; line-height:1;">↩️</div>
         <h2 style="margin:12px 0 4px; color:#0d6efd;">Vuelve la herramienta original</h2>
         <div style="font-size:1.4em; font-weight:bold; color:#212529; margin:10px 0;">
             🔧 ${_textoMaquina(maquina)}
         </div>
-        <div id="cal-paso-lector" style="display:none; margin-bottom:14px;">
-            <div style="color:#495057; margin-bottom:10px;">
-                📡 Pasa la herramienta original por el lector de este puesto o por el de cualquier otro.
-            </div>
-            <button type="button" id="cal-ir-supervisor" style="${_CAL_BTN_SECUNDARIO}">
-                Sin lector: que lo confirme un supervisor</button>
-        </div>
-        <div id="cal-paso-supervisor" style="display:none; margin-bottom:14px;">
-            <div style="color:#495057; margin-bottom:10px;">
-                ${conEtiqueta ? 'Sin lector, la devolución la confirma un supervisor.'
-                              : 'Esta máquina no tiene etiqueta: la devolución la confirma un supervisor.'}
-            </div>
-            <select id="cal-sup-usuario" style="${_CAL_CAMPO} margin:4px;"><option value="">Supervisor…</option></select>
-            <input id="cal-sup-clave" type="password" placeholder="Clave" autocomplete="off"
-                   style="${_CAL_CAMPO} margin:4px; width:9em;">
-        </div>
-        <div id="cal-paso-mes" style="display:none; margin-bottom:14px;">
-            <div id="cal-leida" style="display:none; color:#0f5132; font-weight:bold; margin-bottom:10px;">
-                ✅ Herramienta original comprobada</div>
-            <label style="display:block; color:#495057;">
-                Mes nuevo de inspección (el de la etiqueta)<br>
-                <input id="cal-mes-nuevo" type="month" style="${_CAL_CAMPO} margin-top:6px;">
-            </label>
-        </div>
+        <div id="cal-zona" style="margin-bottom:14px;"></div>
         <button type="button" id="cal-cancelar" style="${_CAL_BTN_SECUNDARIO}">Cancelar</button>
-        <button type="button" id="cal-guardar" style="${_CAL_BTN_PRIMARIO} display:none;">
-            Guardar y volver a usarla</button>
     `);
-    const paso = id => overlay.querySelector(id);
+    const zona = overlay.querySelector('#cal-zona');
+    const aviso = overlay.querySelector('.cal-aviso');
+    let mes = '';
     let temporizador = null;
-    let supervisor = false;
-
-    const mostrarMes = leida => {
-        paso('#cal-paso-mes').style.display = 'block';
-        paso('#cal-leida').style.display = leida ? 'block' : 'none';
-        paso('#cal-guardar').style.display = '';
-    };
-    const irSupervisor = async () => {
-        if (temporizador) { clearInterval(temporizador); temporizador = null; }
-        supervisor = true;
-        paso('#cal-paso-lector').style.display = 'none';
-        paso('#cal-paso-supervisor').style.display = 'block';
-        mostrarMes(false);
-        try {
-            const r = await fetch('/api/ensayos/supervisores');
-            const s = await r.json();
-            const select = paso('#cal-sup-usuario');
-            (s.supervisores || []).forEach(sup => {
-                const op = document.createElement('option');
-                op.value = sup.id;
-                op.textContent = sup.nombre;
-                select.appendChild(op);
-            });
-        } catch (e) { /* sin lista no se puede elegir: el aviso lo dirá al guardar */ }
-    };
-    paso('#cal-ir-supervisor').onclick = irSupervisor;
-
-    if (yaLeida) {
-        mostrarMes(true);
-    } else if (!conEtiqueta) {
-        irSupervisor();
-    } else {
-        paso('#cal-paso-lector').style.display = 'block';
-        (async () => {
-            let since = null;
-            try { since = (await (await fetch(base)).json()).ahora; } catch (e) { /* sigue el sondeo */ }
-            temporizador = setInterval(async () => {
-                try {
-                    const d = await (await fetch(`${base}?since=${encodeURIComponent(since || '')}`)).json();
-                    if (!temporizador || !d || !d.leida) return;
-                    clearInterval(temporizador);
-                    temporizador = null;
-                    paso('#cal-paso-lector').style.display = 'none';
-                    mostrarMes(true);
-                } catch (e) { /* un sondeo perdido no rompe nada */ }
-            }, MAQUINA_SONDEO_MS);
-        })();
-    }
+    let parar = () => { if (temporizador) { clearInterval(temporizador); temporizador = null; } };
 
     return new Promise(resolve => {
-        const acabar = valor => {
-            if (temporizador) clearInterval(temporizador);
-            overlay.remove();
-            resolve(valor);
+        const acabar = valor => { parar(); overlay.remove(); resolve(valor); };
+        overlay.querySelector('#cal-cancelar').onclick = () => acabar(null);
+        const limpiarAviso = () => { aviso.style.display = 'none'; };
+        const boton = (texto, estilo, alPulsar) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.style.cssText = estilo;
+            b.textContent = texto;
+            b.onclick = alPulsar;
+            return b;
         };
-        paso('#cal-cancelar').onclick = () => acabar(null);
-        const guardar = paso('#cal-guardar');
-        guardar.onclick = async () => {
-            const cuerpo = { inspeccion: paso('#cal-mes-nuevo').value };
-            if (supervisor) {
-                cuerpo.usuario = paso('#cal-sup-usuario').value;
-                cuerpo.clave = paso('#cal-sup-clave').value;
-                if (!cuerpo.usuario) {
+        const texto = (t, estilo) => {
+            const div = document.createElement('div');
+            div.style.cssText = estilo || 'color:#495057; margin-bottom:10px;';
+            div.textContent = t;
+            return div;
+        };
+        const botonSupervisor = () => boton('Que lo confirme un supervisor', _CAL_BTN_SECUNDARIO, pasoSupervisor);
+
+        const devolver = async cuerpo => {
+            const d = await _postCalibracion(maquina, 'devolver', { inspeccion: mes, ...cuerpo });
+            if (d && d.success) {
+                acabar({ situacion: d, via: cuerpo.usuario ? 'supervisor' : 'rfid' });
+                return true;
+            }
+            _avisoCalibracion(overlay, d || {});
+            return false;
+        };
+
+        // 1. El mes nuevo, antes de nada: así la lectura se usa en cuanto llega.
+        const pasoMes = () => {
+            zona.innerHTML = `
+                <label style="display:block; color:#495057; margin-bottom:12px;">
+                    Mes nuevo de inspección (el de la etiqueta)<br>
+                    <input id="cal-mes-nuevo" type="month" style="${_CAL_CAMPO} margin-top:6px;">
+                </label>`;
+            zona.appendChild(boton('Continuar', _CAL_BTN_PRIMARIO, async () => {
+                mes = zona.querySelector('#cal-mes-nuevo').value;
+                if (!mes) {
+                    _avisoCalibracion(overlay, { motivo: 'Falta el mes nuevo de inspección',
+                                                 consejo: 'Elige el mes que marca la etiqueta' });
+                    return;
+                }
+                limpiarAviso();
+                // Recién pasada por el lector del puesto: se intenta con esa lectura.
+                if (yaLeida && puestoId && await devolver({ lector: puestoId })) return;
+                if (!maquina.tag_uid) pasoSupervisor();
+                else pasoLectores();
+            }));
+        };
+
+        // 2. ¿Qué lector? El del puesto si contesta; si no, elegir otro.
+        const pasoLectores = async () => {
+            parar();
+            limpiarAviso();
+            zona.innerHTML = '';
+            zona.appendChild(texto('Buscando lectores…'));
+            let l = null;
+            try {
+                l = await (await fetch(`/api/maquinas/calibracion/lectores?puesto_id=${encodeURIComponent(puestoId)}`)).json();
+            } catch (e) { /* sin respuesta: queda el supervisor */ }
+            zona.innerHTML = '';
+            if (l && l.propio) {
+                esperar(l.propio, 'el lector de este puesto', false);
+                return;
+            }
+            const otros = (l && l.otros) || [];
+            if (!otros.length) {
+                zona.appendChild(texto('No hay ningún lector disponible ahora mismo.',
+                                       'color:#842029; font-weight:600; margin-bottom:10px;'));
+                zona.appendChild(botonSupervisor());
+                return;
+            }
+            zona.appendChild(texto('El lector de este puesto no responde. Elige por qué lector la vas a pasar:',
+                                   'color:#842029; font-weight:600; margin-bottom:10px;'));
+            otros.forEach(o => zona.appendChild(
+                boton(`📡 ${o.nombre}`, _CAL_BTN_PRIMARIO, () => esperar(o.puesto_id, `el lector de ${o.nombre}`, true))));
+            zona.appendChild(document.createElement('br'));
+            zona.appendChild(botonSupervisor());
+        };
+
+        // 3. Unos segundos para pasarla por el lector elegido.
+        const esperar = async (lector, nombre, otro) => {
+            parar();
+            limpiarAviso();
+            zona.innerHTML = '';
+            let since = null;
+            let segundos = 30;
+            try {
+                const l = await (await fetch(`/api/maquinas/calibracion/lectores?puesto_id=${encodeURIComponent(puestoId)}`)).json();
+                since = l.ahora;
+                segundos = l.segundos || segundos;
+            } catch (e) { /* sin hora del servidor no se puede comprobar */ }
+            if (!since) {
+                _avisoCalibracion(overlay, { motivo: 'No hay conexión con el servidor', consejo: 'Vuelve a intentarlo' });
+                zona.appendChild(boton('Volver a intentar', _CAL_BTN_PRIMARIO, () => esperar(lector, nombre, otro)));
+                return;
+            }
+            const cuenta = texto('', 'font-size:2.4em; font-weight:bold; color:#0d6efd; margin:6px 0;');
+            zona.appendChild(texto(`📡 Pasa la herramienta original por ${nombre}.`,
+                                   'color:#212529; font-weight:600; margin-bottom:6px;'));
+            zona.appendChild(cuenta);
+            zona.appendChild(botonSupervisor());
+
+            const limite = Date.now() + segundos * 1000;
+            let ocupado = false;
+            const pintar = () => { cuenta.textContent = `${Math.max(0, Math.ceil((limite - Date.now()) / 1000))} s`; };
+            pintar();
+            temporizador = setInterval(async () => {
+                pintar();
+                if (Date.now() > limite) {
+                    parar();
+                    zona.innerHTML = '';
+                    zona.appendChild(texto(`No se ha leído a tiempo en ${nombre}.`,
+                                           'color:#842029; font-weight:600; margin-bottom:10px;'));
+                    zona.appendChild(boton('Volver a intentar', _CAL_BTN_PRIMARIO, () => esperar(lector, nombre, otro)));
+                    if (otro) zona.appendChild(boton('Elegir otro lector', _CAL_BTN_SECUNDARIO, pasoLectores));
+                    zona.appendChild(botonSupervisor());
+                    return;
+                }
+                if (ocupado) return;
+                ocupado = true;
+                try {
+                    const d = await (await fetch(`/api/maquinas/${id}/calibracion/lectura?lector=${
+                        encodeURIComponent(lector)}&since=${encodeURIComponent(since)}`)).json();
+                    if (temporizador && d && d.leida) {
+                        parar();
+                        zona.innerHTML = '';
+                        zona.appendChild(texto('✅ Herramienta original comprobada',
+                                               'color:#0f5132; font-weight:bold; margin-bottom:10px;'));
+                        if (!await devolver({ lector, since })) {
+                            zona.appendChild(boton('Volver a intentar', _CAL_BTN_PRIMARIO, pasoLectores));
+                        }
+                    }
+                } catch (e) { /* un sondeo perdido no rompe nada */ }
+                ocupado = false;
+            }, MAQUINA_SONDEO_MS);
+        };
+
+        // Sin lector que valga: el supervisor, con su usuario y clave.
+        const pasoSupervisor = async () => {
+            parar();
+            limpiarAviso();
+            zona.innerHTML = `
+                <div style="color:#495057; margin-bottom:10px;">
+                    ${maquina.tag_uid ? 'Sin lector, la devolución la confirma un supervisor.'
+                                      : 'Esta máquina no tiene etiqueta: la devolución la confirma un supervisor.'}
+                </div>
+                <select id="cal-sup-usuario" style="${_CAL_CAMPO} margin:4px;"><option value="">Supervisor…</option></select>
+                <input id="cal-sup-clave" type="password" placeholder="Clave" autocomplete="off"
+                       style="${_CAL_CAMPO} margin:4px; width:9em;"><br>`;
+            const confirmar = boton('Confirmar devolución', _CAL_BTN_PRIMARIO, async () => {
+                const usuario = zona.querySelector('#cal-sup-usuario').value;
+                if (!usuario) {
                     _avisoCalibracion(overlay, { motivo: 'Elige el supervisor', consejo: 'Y que ponga su clave' });
                     return;
                 }
-            }
-            guardar.disabled = true;
-            const d = await _postCalibracion(maquina, 'devolver', cuerpo);
-            guardar.disabled = false;
-            if (d && d.success) {
-                acabar({ situacion: d, via: supervisor ? 'supervisor' : 'rfid' });
-                return;
-            }
-            _avisoCalibracion(overlay, d || {});
+                confirmar.disabled = true;
+                await devolver({ usuario, clave: zona.querySelector('#cal-sup-clave').value });
+                confirmar.disabled = false;
+            });
+            zona.appendChild(confirmar);
+            if (maquina.tag_uid) zona.appendChild(boton('Volver al lector', _CAL_BTN_SECUNDARIO, pasoLectores));
+            try {
+                const s = await (await fetch('/api/ensayos/supervisores')).json();
+                const select = zona.querySelector('#cal-sup-usuario');
+                (s.supervisores || []).forEach(sup => {
+                    const op = document.createElement('option');
+                    op.value = sup.id;
+                    op.textContent = sup.nombre;
+                    select.appendChild(op);
+                });
+            } catch (e) { /* sin lista no se puede elegir: el aviso lo dirá al confirmar */ }
         };
+
+        pasoMes();
     });
 }
 

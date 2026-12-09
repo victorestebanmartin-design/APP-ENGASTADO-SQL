@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.54.1 - 2026-12-09
+- Devolver la herramienta original de calibración: primero se anota el mes nuevo y después se pasa por el lector de tu puesto. Solo si ese lector no responde se elige otro, y hay 30 segundos para pasarla; una lectura de otro operario en otro puesto ya no vale
+
 ## 1.54.0 - 2026-12-09
 - Máquinas: desde el aviso de inspección se puede marcar la herramienta como «Enviada a calibración» y anotar la sustituta (número mrkTENCRIM y mes de su calibración). Sin sustituta la máquina queda bloqueada
 - Con sustituta, cada vez que se elige la máquina hay que confirmar en pantalla que se usa esa, y el report del carro lleva su matrícula

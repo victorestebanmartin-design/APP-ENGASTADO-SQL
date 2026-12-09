@@ -2,8 +2,9 @@
 Herramienta enviada a calibración y su sustituta (app/calibracion.py).
 
 Sin sustituta no se engasta; con ella se engasta confirmándola en pantalla y el
-report lleva su matrícula. La original vuelve pasándola por un lector (de
-cualquier puesto) o con un supervisor, y con el mes nuevo de inspección.
+report lleva su matrícula. La original vuelve pasándola por el lector de su
+puesto (otro solo si ese no contesta, y desde que se elige) o con un
+supervisor, y con el mes nuevo de inspección.
 """
 import json
 import os
@@ -13,7 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from app.routes.base import db
-from tests.test_maquinas_rfid import TAG, _guardar_lector, _pasar, _sql, planta  # noqa: F401
+from tests.test_maquinas_rfid import TAG, _pasar, _sql, planta  # noqa: F401
 
 FUTURO = '2099-01'
 
@@ -130,21 +131,41 @@ def test_el_report_lleva_la_matricula_de_la_sustituta(enviada, client):
 # ==================== devolución ====================
 
 def test_devolver_sin_lectura_ni_supervisor_no_vale(enviada, client):
-    r = _post(client, 'devolver', inspeccion=FUTURO)
+    r = _post(client, 'devolver', inspeccion=FUTURO, lector='p1')
     assert r.status_code == 403 and r.get_json()['consejo']
     assert _situacion(client)['calibracion'] is not None
 
 
-def test_devolver_pasandola_por_cualquier_lector(enviada, client):
-    _post(client, 'sustituta', numero='1234', valida_hasta=FUTURO)
-    # El lector es de otro puesto: también vale
-    _guardar_lector(enviada, puesto_id='p9')
-    since = client.get('/api/maquinas/m1/calibracion/lectura').get_json()['ahora']
-    assert _pasar(client, TAG).status_code == 200
-    assert client.get('/api/maquinas/m1/calibracion/lectura', query_string={'since': since}).get_json()['leida']
+def _lectores(app, **puestos):
+    """Lectores por puesto: {puesto_id: vivo}. El device_id es 'lector-<puesto>'."""
+    from app.routes.sistema import _rfid_firmware_version
+    ahora, viejo = datetime.now().isoformat(), (datetime.now() - timedelta(hours=1)).isoformat()
+    with open(os.path.join(app.config['DATA_DIR'], 'esp32_rfid_devices.json'), 'w', encoding='utf-8') as f:
+        json.dump({f'lector-{p}': {'puesto_id': p, 'puesto_nombre': p.upper(),
+                                   'last_seen': ahora if vivo else viejo, 'fw': _rfid_firmware_version()}
+                   for p, vivo in puestos.items()}, f)
 
-    assert _post(client, 'devolver', inspeccion='2020-01').status_code == 400   # mes pasado
-    d = _post(client, 'devolver', inspeccion=FUTURO).get_json()
+
+def _lectores_api(client, puesto='p1'):
+    return client.get('/api/maquinas/calibracion/lectores', query_string={'puesto_id': puesto}).get_json()
+
+
+def _lectura(client, lector, since):
+    return client.get('/api/maquinas/m1/calibracion/lectura',
+                      query_string={'lector': lector, 'since': since}).get_json()['leida']
+
+
+def test_devolver_por_el_lector_del_puesto(enviada, client):
+    _post(client, 'sustituta', numero='1234', valida_hasta=FUTURO)
+    _lectores(enviada, p1=True, p9=True)
+    l = _lectores_api(client)
+    assert l['propio'] == 'p1' and l['otros'] == [] and l['segundos'] == 30
+    since = l['ahora']
+    assert _pasar(client, TAG, device='lector-p1').status_code == 200
+    assert _lectura(client, 'p1', since) and not _lectura(client, 'p9', since)
+
+    assert _post(client, 'devolver', inspeccion='2020-01', lector='p1', since=since).status_code == 400
+    d = _post(client, 'devolver', inspeccion=FUTURO, lector='p1', since=since).get_json()
     assert d['success'] and d['calibracion'] is None and d['estado'] == 'vigente'
     ev = _eventos()[-1]
     assert (ev['tipo'], ev['via'], ev['inspeccion_nueva']) == ('devuelta', 'rfid', FUTURO)
@@ -153,11 +174,48 @@ def test_devolver_pasandola_por_cualquier_lector(enviada, client):
     assert _datos_trabajo(client).status_code != 409
 
 
-def test_una_lectura_vieja_no_vale_para_devolver(enviada, client):
-    viejo = (datetime.now() - timedelta(minutes=30)).isoformat()
+def test_con_el_lector_del_puesto_vivo_no_vale_otro(enviada, client):
+    """Otro operario pasando cosas por su lector no puede devolver la de este puesto."""
+    _lectores(enviada, p1=True, p9=True)
+    since = _lectores_api(client)['ahora']
+    _pasar(client, TAG, device='lector-p9')
+    r = _post(client, 'devolver', inspeccion=FUTURO, lector='p9', since=since)
+    assert r.status_code == 409 and 'tu puesto' in r.get_json()['consejo']
+    # Ni sin decir lector
+    assert _post(client, 'devolver', inspeccion=FUTURO, since=since).status_code == 409
+
+
+def test_una_lectura_de_antes_de_esperar_no_vale(enviada, client):
+    _lectores(enviada, p1=True)
+    _pasar(client, TAG, device='lector-p1')
+    since = _lectores_api(client)['ahora']
+    assert not _lectura(client, 'p1', since)
+    assert _post(client, 'devolver', inspeccion=FUTURO, lector='p1', since=since).status_code == 403
+
+
+def test_una_lectura_vieja_no_vale_aunque_sea_del_puesto(enviada, client):
+    _lectores(enviada, p1=True)
+    viejo = (datetime.now() - timedelta(minutes=5)).isoformat()
     with open(os.path.join(enviada.config['DATA_DIR'], 'rfid_maquina_lecturas.json'), 'w', encoding='utf-8') as f:
         json.dump({'p1': {'maquina_id': 'm1', 'ts': viejo}}, f)
-    assert _post(client, 'devolver', inspeccion=FUTURO).status_code == 403
+    assert _post(client, 'devolver', inspeccion=FUTURO, lector='p1').status_code == 403
+
+
+def test_sin_lector_en_el_puesto_se_elige_otro(enviada, client):
+    _lectores(enviada, p1=False, p9=True, p8=False)
+    l = _lectores_api(client)
+    assert l['propio'] is None and l['otros'] == [{'puesto_id': 'p9', 'nombre': 'P9'}]
+    since = l['ahora']
+    _pasar(client, TAG, device='lector-p9')
+    assert _lectura(client, 'p9', since)
+    d = _post(client, 'devolver', inspeccion=FUTURO, lector='p9', since=since).get_json()
+    assert d['success'] and _eventos()[-1]['via'] == 'rfid'
+
+
+def test_ningun_lector_vivo(enviada, client):
+    _lectores(enviada, p1=False)
+    l = _lectores_api(client)
+    assert l['propio'] is None and l['otros'] == []
 
 
 def test_devolver_con_supervisor(enviada, client, admin_client):
