@@ -6,6 +6,12 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.55.0 - 2026-12-10
+- Engastado: dos operarios pueden trabajar en el mismo PC, cada uno en su ventana y con su máquina. La segunda ventana pide la tarjeta de su operario y el report apunta a cada uno lo suyo (antes todo salía a nombre del primero)
+- Con dos ventanas, la misma máquina no se puede elegir en las dos: avisa de quién la tiene. Pasar la máquina por el lector solo cuenta para la ventana que la espera
+- Las luces de las gavetas las usa una ventana a la vez; la otra coge el terminal sin luz y no se las apaga
+- Al salir de una ventana se cierra solo ese operario; el de la otra sigue trabajando
+
 ## 1.54.2 - 2026-12-10
 - Ficha de la máquina: la matrícula ya trae delante MRKTENCRIM y solo hay que escribir el número, como en la sustituta. Una matrícula de otro formato se puede seguir escribiendo entera
 

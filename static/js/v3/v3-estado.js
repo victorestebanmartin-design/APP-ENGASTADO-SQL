@@ -251,6 +251,40 @@ function _arrancarModuloSinGate() {
     if (typeof iniciar_deteccion_rfid === 'function') iniciar_deteccion_rfid();
 }
 
+// Segunda ventana de engastado en este PC (v3-ventanas.js): la sesión del
+// navegador es del operario de la otra ventana. Aquí solo se entra con la
+// tarjeta del operario que se pone delante; sin lista manual, que dejaría
+// entrar con cualquier nombre. El lector sigue escuchando sin límite de tiempo:
+// el segundo operario puede tardar en llegar.
+function _arrancarSegundaVentana(nombreOtro) {
+    sessionStorage.removeItem('operario_actual');
+
+    const aviso = document.getElementById('aviso-segunda-ventana');
+    if (aviso) {
+        aviso.textContent = '';
+        const linea1 = document.createElement('div');
+        linea1.append('👥 En la otra ventana de este equipo está trabajando ');
+        const nombre = document.createElement('strong');
+        nombre.textContent = nombreOtro;
+        linea1.append(nombre, '.');
+        const linea2 = document.createElement('div');
+        linea2.style.marginTop = '4px';
+        linea2.append('Para trabajar a la vez con otra máquina, ');
+        const tarjeta = document.createElement('strong');
+        tarjeta.textContent = 'pasa tu tarjeta por el lector del puesto';
+        linea2.append(tarjeta, '.');
+        const linea3 = document.createElement('div');
+        linea3.style.cssText = 'font-size:.85em;margin-top:6px;color:#0369a1;';
+        linea3.textContent = `Si eres ${nombreOtro}, sigue en tu ventana: no se puede estar en las dos.`;
+        aviso.append(linea1, linea2, linea3);
+        aviso.style.display = '';
+    }
+    const manual = document.getElementById('login-manual');
+    if (manual) manual.style.display = 'none';
+
+    if (typeof iniciar_deteccion_rfid === 'function') iniciar_deteccion_rfid({ sinLimite: true });
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     if (typeof initCableColors === 'function') initCableColors();
 
@@ -272,8 +306,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
     fetch('/api/sesion/operario')
         .then(r => r.json())
-        .then(d => {
+        .then(async d => {
             if (d.success && d.operario_nombre && d.login_id) {
+                // La sesión es del navegador, no de la ventana: si otra ventana
+                // de este PC ya trabaja con ese operario, esta es la de un
+                // segundo operario y tiene que pasar SU tarjeta. Si no, el
+                // report le apuntaría al primero el trabajo de los dos.
+                const otra = await VentanasV3.reclamarLogin(d.login_id);
+                if (otra) {
+                    VentanasV3.marcarSesionAjena(d.login_id);
+                    _arrancarSegundaVentana(otra.operario || d.operario_nombre);
+                    return;
+                }
                 // Ya identificado por el gate: reutilizar esa identidad,
                 // sin volver a pedir tarjeta.
                 sessionStorage.setItem('operario_actual', d.operario_nombre);

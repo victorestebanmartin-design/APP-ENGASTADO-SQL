@@ -40,6 +40,15 @@ let _gavetaUltimoRecogidaAvisada = null;
 async function encenderGavetaTerminal(terminal, modo, rfidAparte) {
     gavetaLuzActual = null;
     if (!puestoSeleccionado || !puestoSeleccionado.id) return;
+    // El pick-to-light es una orden por puesto: con dos ventanas en este PC
+    // (v3-ventanas.js) la luz es de una a la vez. Encender aquí le borraría la
+    // orden a la otra; esta sigue sin luz, como un puesto sin gavetas.
+    const otra = await VentanasV3.reclamarPtl(puestoSeleccionado.id);
+    if (otra) {
+        mostrarMensaje(`💡 Las luces de las gavetas las está usando ${otra.operario || 'otro operario'} `
+                     + `en la otra ventana: coge ${terminal} sin luz.`, 'info');
+        return;
+    }
     try {
         const r = await fetch('/api/pick-to-light/encender', {
             method: 'POST',
@@ -50,6 +59,7 @@ async function encenderGavetaTerminal(terminal, modo, rfidAparte) {
         const d = await r.json();
         if (d && d.success) gavetaLuzActual = d;
     } catch (e) { /* sin luz se trabaja igual */ }
+    finally { VentanasV3.finReservaPtl(); }
 }
 
 
@@ -325,9 +335,13 @@ async function seleccionarHerramientaManual(codigo, nombre) {
 
 /** Apaga todas las gavetas del puesto (terminal terminado o cambiado). */
 async function apagarGavetas() {
+    const teniaLuz = _hayPtlPendiente();
     detenerVigilanciaGaveta();
     gavetaLuzActual = null;
     if (!puestoSeleccionado || !puestoSeleccionado.id) return;
+    // Apagar es para todo el puesto: si la luz encendida es de la otra ventana
+    // de este PC, esta (que no tenía ninguna) no se la apaga.
+    if (!teniaLuz && await VentanasV3.ptlEnOtra(puestoSeleccionado.id)) return;
     try {
         await fetch('/api/pick-to-light/apagar', {
             method: 'POST',

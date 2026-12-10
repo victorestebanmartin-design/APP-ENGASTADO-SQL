@@ -614,6 +614,10 @@ function _esperarLecturaMaquina(maquina, desde) {
                     acabar(true);
                     return;
                 }
+                // La ha pasado el operario de la otra ventana de este PC para
+                // la suya: no es un error de este, no se le avisa.
+                if (await VentanasV3.maquinaEnOtra(d.lectura.maquina.id)) return;
+                if (terminado) return;
                 const aviso = overlay.querySelector('#maquina-rfid-aviso');
                 aviso.textContent = `⚠️ Esa herramienta es ${_textoMaquina(d.lectura.maquina)}. `
                                   + `Pasa ${_textoMaquina(maquina)} o elige otra máquina.`;
@@ -678,6 +682,10 @@ async function iniciarEscuchaMaquina(terminalesBono) {
             if (!_escuchaMaquinaTimer || !d || !d.lectura) return;
             since = d.lectura.ts;
             const maquina = d.lectura.maquina;
+            // El lector es del puesto, no de la ventana: una máquina que ya
+            // tiene (o está esperando) la otra ventana de este PC es para ella.
+            if (await VentanasV3.maquinaEnOtra(maquina.id)) return;
+            if (esta !== _escuchaMaquinaId) return;
             const asignados = maquina.terminales_asignados || [];
             const conTrabajo = terminalesBono.length > 0
                 ? asignados.some(t => terminalesBono.includes(t))

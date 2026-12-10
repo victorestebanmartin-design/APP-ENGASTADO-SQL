@@ -330,12 +330,40 @@ def _lecturas_file():
     return os.path.join(base, 'rfid_maquina_lecturas.json')
 
 
+# Lecturas que se guardan por puesto, además de la última. Con dos operarios en
+# el mismo PC (dos ventanas, ver static/js/v3/v3-ventanas.js) el lector es uno:
+# si los dos pasan su máquina casi a la vez, con solo la última la segunda
+# pisaba a la primera antes de que su ventana la viera.
+LECTURAS_RECIENTES = 10
+
+
 def registrar_lectura(puesto_id, maquina_id):
-    """Apunta la última máquina que ha pasado por el lector de ese puesto."""
+    """Apunta la máquina que ha pasado por el lector de ese puesto.
+
+    'maquina_id'/'ts' son la última (la que lee calibración); 'recientes', las
+    últimas LECTURAS_RECIENTES en orden, para que nadie se pierda una.
+    """
     def _apuntar(lecturas):
-        lecturas[puesto_id] = {'maquina_id': maquina_id, 'ts': datetime.now().isoformat()}
+        nueva = {'maquina_id': maquina_id, 'ts': datetime.now().isoformat()}
+        anterior = lecturas.get(puesto_id)
+        recientes = list((anterior or {}).get('recientes') or []) if isinstance(anterior, dict) else []
+        if not recientes and isinstance(anterior, dict) and anterior.get('ts'):
+            recientes = [{'maquina_id': anterior.get('maquina_id'), 'ts': anterior['ts']}]
+        recientes = (recientes + [nueva])[-LECTURAS_RECIENTES:]
+        lecturas[puesto_id] = {**nueva, 'recientes': recientes}
         return lecturas
     _json_actualizar(_lecturas_file(), {}, _apuntar)
+
+
+def lecturas_del_puesto(lecturas, puesto_id):
+    """Lecturas guardadas de ese puesto, de la más antigua a la más nueva."""
+    actual = (lecturas or {}).get(puesto_id)
+    if not isinstance(actual, dict):
+        return []
+    recientes = [l for l in (actual.get('recientes') or []) if isinstance(l, dict) and l.get('ts')]
+    if recientes:
+        return recientes
+    return [actual] if actual.get('ts') else []
 
 
 @bp.route('/api/puestos/<puesto_id>/maquina-leida', methods=['GET'])
@@ -359,8 +387,13 @@ def api_puesto_maquina_leida(puesto_id):
             'lectura': None,
         }
         since = (request.args.get('since') or '').strip()
-        lectura = (_json_cargar(_lecturas_file(), {}) or {}).get(puesto_id)
-        if since and lectura and (lectura.get('ts') or '') > since:
+        # La más antigua de las posteriores a 'since', no la última: quien
+        # sondea avanza su 'since' a esta y en la vuelta siguiente recibe la
+        # próxima. Así dos lecturas seguidas llegan las dos.
+        posteriores = [l for l in lecturas_del_puesto(_json_cargar(_lecturas_file(), {}), puesto_id)
+                       if (l.get('ts') or '') > since] if since else []
+        lectura = posteriores[0] if posteriores else None
+        if lectura:
             repo = MaquinaRepository(db)
             maquina = repo.obtener_maquina(lectura.get('maquina_id'))
             if maquina:

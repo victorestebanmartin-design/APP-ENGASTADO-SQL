@@ -16,7 +16,7 @@ from flask import jsonify, request, session
 from app import calibracion
 from app.auth import verificar_credenciales_personales
 from app.routes.base import bp, db, error_interno, operario_puede
-from app.routes.maquinas_rfid import _lecturas_file
+from app.routes.maquinas_rfid import _lecturas_file, lecturas_del_puesto
 from app.estado_json import cargar as _json_cargar
 
 PERMISO_SUPERVISOR = 'ensayos_supervisor'   # el mismo supervisor que ensayos y embalaje
@@ -48,12 +48,14 @@ def _lectura_valida(maquina_id, lector, since):
     menos de SEGUNDOS_LECTURA_DEVOLUCION."""
     if not lector:
         return False
-    lectura = (_json_cargar(_lecturas_file(), {}) or {}).get(lector)
-    if not isinstance(lectura, dict) or lectura.get('maquina_id') != maquina_id:
-        return False
-    ts = lectura.get('ts') or ''
     limite = (datetime.now() - timedelta(seconds=calibracion.SEGUNDOS_LECTURA_DEVOLUCION)).isoformat()
-    return ts >= limite and (not since or ts > since)
+    # Cualquiera de las lecturas recientes del puesto, no solo la última: con
+    # dos operarios en el mismo PC la del otro puede llegar justo detrás.
+    for lectura in lecturas_del_puesto(_json_cargar(_lecturas_file(), {}), lector):
+        ts = lectura.get('ts') or ''
+        if lectura.get('maquina_id') == maquina_id and ts >= limite and (not since or ts > since):
+            return True
+    return False
 
 
 @bp.route('/api/maquinas/calibracion/lectores', methods=['GET'])
