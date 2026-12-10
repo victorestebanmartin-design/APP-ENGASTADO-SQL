@@ -6,6 +6,10 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.55.0 - 2026-12-10
+- Al devolver un grupo, los paquetes que ya tienen todos sus terminales puestos (de cualquier puesto) salen en verde parpadeando: van a la caja de debajo del carro, no al carro. Así, al acabar el último terminal la caja ya está completa
+- Si el corte tiene reparto en varias cajas, o el paquete lleva observación de embalaje, sigue volviendo al carro como siempre
+
 ## 1.54.1 - 2026-12-09
 - Devolver la herramienta original de calibración: primero se anota el mes nuevo y después se pasa por el lector de tu puesto. Solo si ese lector no responde se elige otro, y hay 30 segundos para pasarla; una lectura de otro operario en otro puesto ya no vale
 

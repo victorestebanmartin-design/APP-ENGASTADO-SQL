@@ -424,6 +424,9 @@ function _payloadESP32(carro, extra) {
                 cod:  p.cod_cable  || '',
                 elem: p.elemento   || '',
                 bloqueado: !!p.bloqueado,
+                // Ya tiene todos sus terminales: a la caja, no al carro.
+                // Una pantalla sin actualizar lo ignora y lo pinta como siempre.
+                caja: !!p.caja,
                 por: p.bloqueado_por || '',
                 cables: p.num_cables      || 0,
                 term:   p.num_terminales  || 0,
@@ -518,19 +521,26 @@ async function confirmarLoteManual(event) {
  */
 async function pedirDevolucion(esFinDeCarro, continuar) {
     const carro = carrosDelBono[carroActualIndex];
+
+    // Los paquetes del grupo que se acaba de trabajar, cada uno con su destino:
+    // los que ya tienen todos sus terminales puestos van a la caja.
+    const inicio = paginaPaquetes * paquetesPorPagina;
+    const grupo = carro ? await _destinosDevolucion(carro, inicio, batchFinIndex) : [];
+    const aCaja = grupo.filter(p => p.caja);
+
     const est = carro ? await _estadoPantallaCarro(carro.carro) : { display: false };
 
     // Sin pantalla en el carro, o sin forma de identificarse, no hay nada que
-    // confirmar allí: seguir sin bloquear
-    if (!carro || !est.display || !_puestoSeIdentifica()) { continuar(); return; }
+    // confirmar allí: seguir sin bloquear. Si algo va a la caja, se dice aquí.
+    if (!carro || !est.display || !_puestoSeIdentifica()) {
+        if (aCaja.length) _mostrarAvisoCaja(grupo, esFinDeCarro, continuar);
+        else continuar();
+        return;
+    }
 
     const loteDev = 'dev' + Math.random().toString(36).slice(2, 9);
     window._loteDevolucionId = loteDev;
     window._devolucionContinuar = continuar;
-
-    // Los paquetes del grupo que se acaba de trabajar
-    const inicio = paginaPaquetes * paquetesPorPagina;
-    const grupo = paquetesOrdenados.slice(inicio, batchFinIndex);
 
     pushToESP32(_payloadESP32(carro, {
         fase: 'devolver',
@@ -542,11 +552,112 @@ async function pedirDevolucion(esFinDeCarro, continuar) {
         paquetes: grupo
     }));
 
-    _mostrarModalDevolucion(carro, esFinDeCarro, est.viva);
+    _mostrarModalDevolucion(carro, esFinDeCarro, est.viva, grupo);
     _esperarDevolucion(carro.carro, loteDev);
 }
 
-function _mostrarModalDevolucion(carro, esFinDeCarro, displayVivo) {
+/** Clave del bulto, la misma que usa el servidor (cod|elemento; serie = GRUPO_SERIE|serie). */
+function _claveBulto(p) {
+    return `${String(p.cod_cable || '').trim()}|${String(p.elemento || '').trim()}`;
+}
+
+/**
+ * Apunta en el servidor los paquetes que este terminal acaba de hacer y le
+ * pregunta cuáles ya están completos (todos sus terminales, de cualquier
+ * puesto). Devuelve el grupo con `caja: true` en esos. Si el servidor no
+ * contesta, todo va al carro, como siempre: esto nunca para la devolución.
+ */
+async function _destinosDevolucion(carro, inicio, fin) {
+    const saltados = new Set(paquetesSaltados.map(p => p.indice));
+    const preSaltados = new Set(paquetesSaltados.filter(p => p.pre_saltado).map(p => p.indice));
+    const grupo = paquetesOrdenados.slice(inicio, fin).map((p, i) => ({
+        ...p, caja: false,
+        _hecho: !p.bloqueado && !saltados.has(inicio + i),
+        // Los bloqueados y los «No lo tengo» del modal no se cogieron del carro
+        _devuelve: !p.bloqueado && !preSaltados.has(inicio + i),
+    }));
+    const hechos = grupo.filter(p => p._hecho).map(_claveBulto);
+    const devolver = grupo.filter(p => p._devuelve).map(_claveBulto);
+    if (!hechos.length || !bonoActual?.nombre) return grupo;
+
+    const ctrl = new AbortController();
+    const espera = setTimeout(() => ctrl.abort(), 5000);
+    try {
+        const r = await fetch(`/api/bonos/${encodeURIComponent(bonoActual.nombre)}/devolucion`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({
+                terminal: terminalActual,
+                carro: carro.carro,
+                archivo: carro.archivo_excel || '',
+                orden_id: carro.orden_id || '',
+                hechos, devolver,
+            }),
+        });
+        const d = await r.json();
+        const destinos = (d && d.destinos) || {};
+        grupo.forEach(p => { p.caja = p._devuelve && destinos[_claveBulto(p)] === 'caja'; });
+    } catch (e) { /* sin respuesta: todo al carro */ }
+    finally { clearTimeout(espera); }
+    return grupo;
+}
+
+/** Las dos listas de la devolución: lo que va a la caja y lo que vuelve al carro. */
+function _htmlDestinosDevolucion(grupo) {
+    const fila = p => {
+        const c = getCodCableColor(p.cod_cable);
+        const etq = p.numeroEtiqueta != null
+            ? `<span style="display:inline-block;min-width:44px;text-align:center;background:${c.bg};color:${c.text};padding:3px 8px;border-radius:6px;font-weight:bold;">${p.numeroEtiqueta}</span>`
+            : '';
+        return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0;">${etq}<span style="font-weight:600;">${p.elemento}</span></div>`;
+    };
+    const aCaja = grupo.filter(p => p._devuelve && p.caja);
+    const alCarro = grupo.filter(p => p._devuelve && !p.caja);
+    if (!aCaja.length) return '';
+    return `
+        <style>@keyframes cajaParpadeo{0%,100%{border-color:#198754;box-shadow:0 0 0 0 rgba(25,135,84,.6)}50%{border-color:#75b798;box-shadow:0 0 0 6px rgba(25,135,84,0)}}
+        .caja-destino{animation:cajaParpadeo 1s ease-in-out infinite}</style>
+        <div style="display:flex;gap:12px;text-align:left;margin-bottom:16px;flex-wrap:wrap;">
+            <div class="caja-destino" style="flex:1;min-width:200px;background:#d1e7dd;border:3px solid #198754;border-radius:10px;padding:10px 14px;">
+                <div style="font-weight:bold;color:#0f5132;margin-bottom:4px;">📦 A la caja (ya están completos)</div>
+                ${aCaja.map(fila).join('')}
+            </div>
+            ${alCarro.length ? `
+            <div style="flex:1;min-width:200px;background:#f8f9fa;border:2px solid #adb5bd;border-radius:10px;padding:10px 14px;">
+                <div style="font-weight:bold;color:#495057;margin-bottom:4px;">↩️ Al carro</div>
+                ${alCarro.map(fila).join('')}
+            </div>` : ''}
+        </div>`;
+}
+
+/**
+ * Carro sin pantalla: no hay devolución que confirmar, pero si algo va a la
+ * caja hay que decirlo. Un aviso con un solo botón; no registra nada.
+ */
+function _mostrarAvisoCaja(grupo, esFinDeCarro, continuar) {
+    document.getElementById('modal-devolucion')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'modal-devolucion';
+    modal.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);display:flex;justify-content:center;align-items:center;z-index:10500;';
+    modal.innerHTML = `
+        <div style="background:white;border-radius:15px;padding:26px 30px;max-width:600px;width:92%;text-align:center;">
+            <div style="font-size:2.6em;margin-bottom:8px;">📦</div>
+            <h2 style="color:#198754;margin-bottom:10px;">Algunos paquetes van a la caja</h2>
+            <p style="color:#495057;font-size:1.02em;margin-bottom:16px;">
+                Ya tienen todos sus terminales puestos: mételos en la caja de debajo del carro
+                ${esFinDeCarro ? 'y deja el resto en el carro.' : 'y deja el resto en el carro antes de coger el siguiente grupo.'}
+            </p>
+            ${_htmlDestinosDevolucion(grupo)}
+            <button id="btn-aviso-caja" style="padding:12px 32px;font-size:1.1em;background:#198754;color:white;border:none;border-radius:8px;cursor:pointer;font-weight:bold;">Hecho →</button>
+        </div>`;
+    document.body.appendChild(modal);
+    const btn = modal.querySelector('#btn-aviso-caja');
+    btn.onclick = () => { modal.remove(); continuar(); };
+    btn.focus();
+}
+
+function _mostrarModalDevolucion(carro, esFinDeCarro, displayVivo, grupo) {
     document.getElementById('modal-devolucion')?.remove();
     const modal = document.createElement('div');
     modal.id = 'modal-devolucion';
@@ -560,6 +671,7 @@ function _mostrarModalDevolucion(carro, esFinDeCarro, displayVivo) {
                     ? 'Has terminado el carro. Lleva los paquetes de vuelta antes de cerrarlo.'
                     : 'Antes de coger el siguiente grupo, deja en el carro los que acabas de trabajar.'}
             </p>
+            ${_htmlDestinosDevolucion(grupo || [])}
             <div style="background:#fff3cd;border:2px solid #ffc107;border-radius:10px;padding:14px 16px;text-align:left;margin-bottom:16px;">
                 <div style="font-weight:bold;color:#7a5c00;margin-bottom:4px;">🚶 En la pantalla del carro</div>
                 <div style="color:#7a5c00;font-size:0.92em;">${_comoIdentificarse().charAt(0).toUpperCase() + _comoIdentificarse().slice(1)}, deja los paquetes y pulsa <strong>OK</strong>.</div>

@@ -512,6 +512,88 @@ def api_bonos_progreso_parcial(nombre_bono):
         return error_interno(e)
 
 
+def _terminales_por_bulto_archivo(archivo):
+    """{bulto: terminales} del Excel de la orden (ver app/caja_carro.py)."""
+    from app import caja_carro
+    filepath = os.path.join(current_app.config['UPLOAD_FOLDER'], archivo)
+    if not archivo or not os.path.exists(filepath):
+        return {}
+    df = leer_excel_cacheado(filepath)
+    with db.engine.connect() as conn:
+        config = conn.execute(text(
+            "SELECT series_activas FROM agrupacion_series_config WHERE archivo_excel = :a"
+        ), {'a': archivo}).fetchall()
+        manuales = caja_carro.agrupaciones_manuales(conn, archivo)
+    agrupar = True if not config else bool(config[0][0])
+    return caja_carro.terminales_por_bulto(df, agrupar_series=agrupar, manuales=manuales)
+
+
+@bp.route('/api/bonos/<path:nombre_bono>/devolucion', methods=['POST'])
+def api_bonos_devolucion(nombre_bono):
+    """Devolver un grupo de paquetes: apunta los hechos y dice cuáles van a la caja.
+
+    Body: terminal, carro, archivo, orden_id, hechos (claves que este terminal
+    acaba de hacer), devolver (claves que lleva de vuelta).
+    Respuesta: destinos {clave: 'caja'|'carro'}. Si algo falla, todo al carro:
+    la devolución no puede pararse por esto.
+    """
+    from app import caja_carro
+    data = request.get_json(silent=True) or {}
+    terminal = str(data.get('terminal') or '').strip()
+    carro = data.get('carro')
+    devolver = [str(c) for c in (data.get('devolver') or []) if c]
+    hechos = [str(c) for c in (data.get('hechos') or []) if c]
+    todo_carro = {c: caja_carro.CARRO for c in devolver}
+    if not terminal or carro in (None, ''):
+        return jsonify({'success': False, 'destinos': todo_carro,
+                        'message': 'Se requiere terminal y carro'})
+    carro_key = str(carro)
+
+    # 1. Apuntar lo hecho. Va primero y aparte: aunque luego falle el cálculo,
+    #    otro puesto tiene que poder contar con esto.
+    try:
+        progreso_path = _ruta_progreso_bono(nombre_bono)
+        with _obtener_lock_progreso(nombre_bono):
+            progreso = {}
+            if os.path.exists(progreso_path):
+                with open(progreso_path, 'r', encoding='utf-8') as f:
+                    progreso = json.load(f)
+            if hechos:
+                caja_carro.apuntar_hechos(progreso, terminal, carro_key, hechos)
+                _escribir_progreso_atomico(progreso_path, progreso)
+    except Exception:
+        current_app.logger.exception('No se pudieron apuntar los paquetes hechos de %s', nombre_bono)
+        return jsonify({'success': False, 'destinos': todo_carro,
+                        'message': 'No se ha podido guardar'})
+
+    # 2. Decidir. `progreso` ya lleva lo de este grupo.
+    try:
+        codigo_corte = ''
+        orden_id = str(data.get('orden_id') or '').strip()
+        if orden_id:
+            orden = OrdenRepository(db).obtener_orden(orden_id)
+            codigo_corte = (orden or {}).get('codigo_corte') or ''
+        with db.engine.connect() as conn:
+            todo_al_carro, con_observacion = caja_carro.sin_caja_por_embalaje(conn, codigo_corte)
+        if todo_al_carro:
+            return jsonify({'success': True, 'destinos': todo_carro, 'motivo': 'reparto'})
+
+        bultos = _terminales_por_bulto_archivo(str(data.get('archivo') or ''))
+        todos = set().union(*bultos.values()) if bultos else set()
+        trabajables = _terminales_trabajables(todos)
+        destinos = caja_carro.destinos(
+            [c for c in devolver if c in hechos], bultos, progreso, carro_key,
+            trabajable=lambda t: t in trabajables, terminal_actual=terminal)
+        resultado = {}
+        for c in devolver:
+            d = destinos.get(c, caja_carro.CARRO)
+            resultado[c] = caja_carro.CARRO if c in con_observacion else d
+        return jsonify({'success': True, 'destinos': resultado})
+    except Exception:
+        current_app.logger.exception('No se pudo decidir la caja de la devolución de %s', nombre_bono)
+        return jsonify({'success': True, 'destinos': todo_carro})
+
+
 @bp.route('/api/bonos/<path:nombre_bono>/progreso/estado', methods=['POST'])
 def api_bonos_progreso_estado(nombre_bono):
     """Actualizar solo el estado de un terminal (en_proceso / completado)"""

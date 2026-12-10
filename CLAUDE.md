@@ -224,6 +224,27 @@ modal está en `static/js/v3/v3-ensayos.js`. Al revés que el pick-to-light:
   ahí tiene que fijar `tipo` y `ref` también en el `ON CONFLICT`, o hereda los
   de la anterior.
 
+## Devolver a la caja: lo completo no vuelve al carro
+
+Al devolver cada grupo (`pedirDevolucion`, `static/js/v3/v3-paquetes-modal.js`)
+el PC llama a `/api/bonos/<bono>/devolucion` (`app/caja_carro.py`): apunta en el
+progreso del bono los bultos que ese terminal acaba de hacer
+(`paquetes_hechos_por_carro`) y dice cuáles ya tienen **todos** sus terminales,
+de cualquier puesto. Esos van a la caja de debajo del carro.
+
+- **Apuntar y decidir van bajo el mismo candado**: de dos puestos que acaban el
+  mismo paquete, el segundo ya ve al primero. Sin el apunte por grupo el
+  servidor solo sabría de carros enteros y casi nunca acertaría.
+- Los terminales de un bulto salen del Excel entero (todos sus cables, los dos
+  lados, sin los `*`), no de lo que ve un terminal: una serie o una agrupación
+  manual llevan cables que ese terminal no toca. Sin máquina, pelados e
+  ignorados no cuentan (`_terminales_trabajables`).
+- **Es una indicación, nunca bloquea.** Cualquier duda o fallo = al carro, como
+  antes. Con reparto en varias cajas, o con observación de embalaje en el
+  paquete, también al carro.
+- La pantalla del carro recibe `caja: true` por paquete; la ESP32-P4 no tiene
+  OTA, así que hasta flashearla lo ignora y lo pinta como siempre.
+
 ## Series en mazo: el número impreso no es `sub_numero`
 
 La cortadora no sabe de series: corta por sección y elemento, y cada cable sale
