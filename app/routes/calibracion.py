@@ -1,6 +1,7 @@
 """
 Rutas de la herramienta enviada a calibración y su sustituta (la lógica está en
-app/calibracion.py). Las usa engastado desde el aviso de inspección.
+app/calibracion.py). Las usa engastado desde el aviso de inspección, y enviar
+y anotar la sustituta también Admin → Máquinas ('desde': 'admin').
 
 Enviar y registrar la sustituta lo puede hacer cualquier operario. Devolver la
 original pide pasarla por el lector de SU puesto. Solo si ese lector no está
@@ -14,7 +15,7 @@ from datetime import datetime, timedelta
 from flask import jsonify, request, session
 
 from app import calibracion
-from app.auth import verificar_credenciales_personales
+from app.auth import administrador_actual, verificar_credenciales_personales
 from app.routes.base import bp, db, error_interno, operario_puede
 from app.routes.maquinas_rfid import _lecturas_file, lecturas_del_puesto
 from app.estado_json import cargar as _json_cargar
@@ -28,7 +29,12 @@ def _rechazo(err):
 
 def _datos():
     datos = request.get_json(silent=True) or {}
-    operario = ((datos.get('operario') or '').strip() or session.get('operario_actual') or '')[:80]
+    operario = (datos.get('operario') or '').strip()
+    if not operario and datos.get('desde') == 'admin':
+        # Admin → Máquinas (cuando lo pide Calidad): firma el administrador.
+        admin = administrador_actual()
+        operario = admin['nombre'] if admin else ''
+    operario = (operario or session.get('operario_actual') or '')[:80]
     return datos, operario, (datos.get('puesto_id') or '').strip()[:80] or None
 
 

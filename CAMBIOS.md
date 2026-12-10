@@ -6,6 +6,10 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.56.0 - 2026-12-10
+- Admin → Máquinas: buscador para encontrar una herramienta escribiendo su matrícula (vale solo el número) o su nombre
+- Cada máquina tiene el botón «Enviada a calibración»: cuando Calidad se lleva una herramienta se marca desde Admin y a continuación se anota la sustituta. Con la máquina ya en calibración, el botón sirve para anotar o cambiar la sustituta. La original se sigue devolviendo en engastado, pasándola por el lector
+
 ## 1.55.0 - 2026-12-10
 - Engastado: dos operarios pueden trabajar en el mismo PC, cada uno en su ventana y con su máquina. La segunda ventana pide la tarjeta de su operario y el report apunta a cada uno lo suyo (antes todo salía a nombre del primero)
 - Con dos ventanas, la misma máquina no se puede elegir en las dos: avisa de quién la tiene. Pasar la máquina por el lector solo cuenta para la ventana que la espera
