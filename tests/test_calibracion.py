@@ -270,6 +270,32 @@ def test_sin_ensayo_configurado_no_apunta_nada_en_ensayos(enviada, client):
         assert conn.execute(text("SELECT COUNT(*) FROM ensayos_traccion")).scalar() == 0
 
 
+# ==================== desde Admin → Máquinas ====================
+
+def test_desde_admin_firma_el_administrador(planta, admin_client):
+    import hashlib
+    from werkzeug.security import generate_password_hash
+    h = generate_password_hash('clave-marta')
+    _sql("INSERT INTO operarios (id, nombre, clave_personal_hash, modulos_permitidos) "
+         "VALUES ('adm1', 'Marta', :h, :mod)", h=h, mod=json.dumps(['admin']))
+    with admin_client.session_transaction() as s:
+        s['admin_operario_id'] = 'adm1'
+        s['admin_credencial'] = hashlib.sha256(h.encode()).hexdigest()
+    url = '/api/maquinas/m1/calibracion/'
+    assert admin_client.post(url + 'enviar', json={'desde': 'admin'}).status_code == 200
+    r = admin_client.post(url + 'sustituta', json={'desde': 'admin', 'numero': '1174519',
+                                                   'valida_hasta': FUTURO})
+    assert r.status_code == 200
+    assert [(e['tipo'], e['operario'], e['puesto_id']) for e in _eventos()] == \
+           [('enviada', 'Marta', None), ('sustituta', 'Marta', None)]
+    assert _eventos()[1]['sustituta_matricula'] == 'mrkTENCRIM1174519'
+
+
+def test_la_pantalla_de_maquinas_trae_el_buscador(admin_client):
+    html = admin_client.get('/gestion-puestos').get_data(as_text=True)
+    assert 'id="buscar-maquina"' in html and 'id="modal-calibracion"' in html
+
+
 # ==================== ficha ====================
 
 def test_la_ficha_ensena_la_sustituta(enviada, client, admin_client):

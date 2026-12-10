@@ -27,6 +27,11 @@
                 <p>Identifícate con tu tarjeta para acceder</p>
             </div>
             <div class="modal-operario-body">
+                <!-- Segunda ventana en este PC: la sesión del navegador es del operario
+                     de la otra ventana, así que esta pide la tarjeta del suyo (v3-ventanas.js) -->
+                <div id="aviso-segunda-ventana" style="display:none;background:#e0f2fe;color:#075985;
+                     border:1px solid #7dd3fc;border-radius:10px;padding:12px 14px;margin-bottom:14px;
+                     text-align:center;font-size:0.95em;line-height:1.4;"></div>
                 <!-- RFID Entry Status: lector dedicado en la entrada del puesto -->
                 <div id="rfid-entrada-estado" style="text-align:center;padding:18px 8px;margin-bottom:20px;">
                     <div id="rfid-entrada-msg" style="font-size:1.05em;color:#334155;">Escanea tu tarjeta RFID en la entrada…</div>
@@ -337,6 +342,8 @@
         const PC_DEDICADO_ENGASTADO = {{ pc_dedicado | tojson }};
     </script>
     <!-- Antiguo main-v3.js troceado por flujo; comparten ámbito global: el orden importa -->
+    <!-- Antes que el resto: dos ventanas de engastado en el mismo PC (un operario en cada una) -->
+    <script src="{{ url_for('static', filename='js/v3/v3-ventanas.js') }}"></script>
     <script src="{{ url_for('static', filename='js/v3/v3-estado.js') }}"></script>
     <script src="{{ url_for('static', filename='js/v3/v3-gavetas.js') }}"></script>
     <script src="{{ url_for('static', filename='js/v3/v3-maquina-rfid.js') }}"></script>

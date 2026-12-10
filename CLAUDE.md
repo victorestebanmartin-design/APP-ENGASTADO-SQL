@@ -138,7 +138,8 @@ puesto y no crea login.
   `inspeccion_caducada` y no hay botón para saltárselo: se levanta anotando la
   fecha nueva en la ficha. Sin fecha (NULL) ni avisa ni bloquea, para que desplegar
   no pare la planta. Guardar progreso no se bloquea: el trabajo hecho no se pierde.
-- **Enviada a calibración** (`app/calibracion.py`, botón del aviso): sin
+- **Enviada a calibración** (`app/calibracion.py`, botón del aviso, y también
+  en Admin → Máquinas con `desde: 'admin'`, que firma el administrador): sin
   sustituta bloquea igual que caducada. La sustituta es de otra nave y no lleva
   NFC: matrícula siempre `PREFIJO_SUSTITUTA` + número, se confirma en pantalla
   cada vez y el report guarda su matrícula con `maquina_origen='sustituta'`
@@ -490,6 +491,36 @@ pendientes, sin bono ni carro y sin nada colgando, con el mismo código de corte
 que la que se queda. Antes guarda `data/engastado_backup_antes_duplicadas_*.db`.
 Las que tienen trabajo hecho solo se avisan en el log: no amplíes el criterio
 para "terminar de limpiar", elegir cuál vale es cosa de una persona.
+
+## Dos operarios en el mismo PC: una ventana de engastado cada uno
+
+Se usa en planta: dos ventanas lado a lado en el PC del puesto, una máquina por
+operario, a veces el mismo bono. El servidor lo trata como dos PCs (bloqueo de
+paquetes por sesión de máquina, progreso por terminal, pantalla del carro por
+operario). Lo que es del **navegador** y no de la ventana lo reparte
+`static/js/v3/v3-ventanas.js` (BroadcastChannel entre ventanas):
+
+- **La sesión de Flask es una para todas las ventanas.** La segunda ventana no
+  la hereda si otra ya trabaja con ese login: pide la tarjeta de su operario
+  (sin lista manual) y no la adopta en la sesión. Antes entraba sola como el
+  primero y el report le apuntaba a él el trabajo de los dos.
+- **Salir cierra solo lo de esa ventana** (`solo_esta_ventana` en
+  `/api/sesion/operario/salir`); la sesión del navegador, solo si es su login.
+- **Una máquina, en una sola ventana.** La segunda le quitaría la sesión de
+  bloqueo (`crear_sesion` libera las de la misma máquina). La máquina es de la
+  ventana desde que la elige hasta que vuelve a abrir la lista.
+- **El lector es del puesto:** una etiqueta de máquina que tiene o espera la
+  otra ventana se ignora. El servidor guarda las últimas lecturas del puesto
+  (`recientes`), no solo la última, y entrega cada una a su turno.
+- **El pick-to-light es una orden por puesto:** lo usa una ventana a la vez; la
+  otra trabaja ese terminal sin luz y no apaga la de la primera.
+- Lo ya confirmado por una ventana no se lo quita otra; dos reclamos a la vez
+  se desempatan igual vistos desde las dos. Lo vigila
+  `tests/test_dos_ventanas.py`, que lo prueba también en Edge si lo hay.
+
+Cualquier dato nuevo que dependa de "quién es este navegador" (`session`) tiene
+que mirar esto: en V3 el operario es el de la ventana (`operarioActual`), que es
+lo que se manda en cada guardado.
 
 ## Puestos versátiles: un puesto de engastado que hace de manguitos
 

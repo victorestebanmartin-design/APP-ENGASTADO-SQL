@@ -17,7 +17,15 @@ async function salirModulo(etiquetaModulo) {
 
     try {
         // Desactiva el login en el servidor Y limpia la sesión del navegador.
-        await fetch('/api/sesion/operario/salir', { method: 'POST' });
+        // En engastado, con dos ventanas en el PC (v3/v3-ventanas.js), solo lo
+        // de ESTA ventana: la sesión del navegador puede ser del operario de
+        // la otra, y cerrarla lo echaría a él.
+        const cuerpo = (typeof VentanasV3 !== 'undefined') ? VentanasV3.cuerpoSalida() : null;
+        await fetch('/api/sesion/operario/salir', cuerpo ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cuerpo)
+        } : { method: 'POST' });
     } catch (_) {
         // Aunque falle la llamada, mandamos al lector igualmente: el gate de
         // /login no dejará entrar sin una tarjeta nueva.

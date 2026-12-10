@@ -6,12 +6,25 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
-## 1.55.1 - 2026-12-10
+## 1.57.1 - 2026-12-10
 - Pantallas del carro: al devolver, los paquetes que van a la caja salen con «A LA CAJA» en verde (en la grande, con el marco parpadeando y cuántos son arriba)
 
-## 1.55.0 - 2026-12-10
+## 1.57.0 - 2026-12-10
 - Al devolver un grupo, los paquetes que ya tienen todos sus terminales puestos (de cualquier puesto) salen en verde parpadeando: van a la caja de debajo del carro, no al carro. Así, al acabar el último terminal la caja ya está completa
 - Si el corte tiene reparto en varias cajas, o el paquete lleva observación de embalaje, sigue volviendo al carro como siempre
+
+## 1.56.0 - 2026-12-10
+- Admin → Máquinas: buscador para encontrar una herramienta escribiendo su matrícula (vale solo el número) o su nombre
+- Cada máquina tiene el botón «Enviada a calibración»: cuando Calidad se lleva una herramienta se marca desde Admin y a continuación se anota la sustituta. Con la máquina ya en calibración, el botón sirve para anotar o cambiar la sustituta. La original se sigue devolviendo en engastado, pasándola por el lector
+
+## 1.55.0 - 2026-12-10
+- Engastado: dos operarios pueden trabajar en el mismo PC, cada uno en su ventana y con su máquina. La segunda ventana pide la tarjeta de su operario y el report apunta a cada uno lo suyo (antes todo salía a nombre del primero)
+- Con dos ventanas, la misma máquina no se puede elegir en las dos: avisa de quién la tiene. Pasar la máquina por el lector solo cuenta para la ventana que la espera
+- Las luces de las gavetas las usa una ventana a la vez; la otra coge el terminal sin luz y no se las apaga
+- Al salir de una ventana se cierra solo ese operario; el de la otra sigue trabajando
+
+## 1.54.2 - 2026-12-10
+- Ficha de la máquina: la matrícula ya trae delante MRKTENCRIM y solo hay que escribir el número, como en la sustituta. Una matrícula de otro formato se puede seguir escribiendo entera
 
 ## 1.54.1 - 2026-12-09
 - Devolver la herramienta original de calibración: primero se anota el mes nuevo y después se pasa por el lector de tu puesto. Solo si ese lector no responde se elige otro, y hay 30 segundos para pasarla; una lectura de otro operario en otro puesto ya no vale

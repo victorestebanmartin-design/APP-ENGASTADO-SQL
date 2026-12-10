@@ -324,7 +324,18 @@ async function cargarMaquinas() {
  */
 function mostrarListaMaquinas(maquinas) {
     const container = document.getElementById('lista-maquinas');
-    
+    const busqueda = _textoBusquedaMaquina();
+
+    if (busqueda && maquinas.length) {
+        maquinas = maquinas.filter(m => _maquinaCoincide(m, busqueda));
+        if (!maquinas.length) {
+            container.innerHTML = `<div class="empty-state"><div class="empty-icon">🔍</div>
+                <h4>Ninguna máquina coincide con la búsqueda</h4>
+                <p>Prueba con menos cifras de la matrícula, o con parte del nombre.</p></div>`;
+            return;
+        }
+    }
+
     if (maquinas.length === 0) {
         container.innerHTML = `
             <div class="empty-state">
@@ -374,6 +385,7 @@ function mostrarListaMaquinas(maquinas) {
                         <p class="maquina-modelo">${maquina.modelo || 'Sin modelo'}</p>
                         <p class="maquina-modelo">${maquina.matricula ? '🏷️ ' + maquina.matricula : 'Sin matrícula'}${maquina.tag_uid ? ' · 📡' : ''}</p>
                         ${maquina.calibracion_envio_id ? lineaCalibracion(maquina) : lineaInspeccion(maquina.inspeccion_valida_hasta)}
+                        ${botonCalibracion(maquina)}
                         <p class="maquina-descripcion">${maquina.descripcion || 'Sin descripción'}</p>
                         <div class="maquina-stats" style="gap:6px;flex-wrap:wrap;">
                             <span class="badge-tipo ${tipoCls}">${tipoIcon} ${tipo}</span>
@@ -477,6 +489,46 @@ function actualizarSelectorPuestos() {
 /**
  * Mostrar modal para crear/editar máquina
  */
+/*
+ * Matrícula: el prefijo de las herramientas (el mismo que en la sustituta) va
+ * fijo delante y solo se escribe el número. Si lo escrito empieza por letra es
+ * una matrícula entera de otro formato: se guarda tal cual y el prefijo se oculta.
+ */
+function _prefijoMatricula() {
+    return document.getElementById('maquina-matricula').dataset.prefijo || '';
+}
+
+function _matriculaEsEntera(valor) {
+    return /^[A-Za-zÑñ]/.test(valor);
+}
+
+function _refrescarPrefijoMatricula() {
+    const valor = document.getElementById('maquina-matricula').value.trim();
+    document.getElementById('maquina-matricula-prefijo').style.display =
+        _matriculaEsEntera(valor) ? 'none' : '';
+}
+
+function _ponerMatricula(matricula) {
+    const prefijo = _prefijoMatricula();
+    let valor = (matricula || '').trim();
+    if (prefijo && valor.toUpperCase().startsWith(prefijo.toUpperCase())) {
+        valor = valor.slice(prefijo.length);
+    }
+    document.getElementById('maquina-matricula').value = valor;
+    _refrescarPrefijoMatricula();
+}
+
+function _leerMatricula() {
+    const valor = document.getElementById('maquina-matricula').value.trim();
+    if (!valor || _matriculaEsEntera(valor)) return valor;
+    return _prefijoMatricula() + valor;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const campo = document.getElementById('maquina-matricula');
+    if (campo) campo.addEventListener('input', _refrescarPrefijoMatricula);
+});
+
 function mostrarModalMaquina(maquinaId = null) {
     const modal = document.getElementById('modal-maquina');
     const titulo = modal.querySelector('h3');
@@ -488,7 +540,7 @@ function mostrarModalMaquina(maquinaId = null) {
     actualizarSelectorPuestos();
 
     const maquinaRfid = maquinaId && dataMaquinas ? dataMaquinas.find(m => m.id === maquinaId) : null;
-    document.getElementById('maquina-matricula').value = maquinaRfid ? (maquinaRfid.matricula || '') : '';
+    _ponerMatricula(maquinaRfid ? maquinaRfid.matricula : '');
     document.getElementById('maquina-inspeccion').value = maquinaRfid ? (maquinaRfid.inspeccion_valida_hasta || '') : '';
     _pintarRfidMaquina(maquinaRfid);
 
@@ -605,6 +657,100 @@ function lineaCalibracion(maquina) {
         ? `<p class="maquina-modelo" style="color:#60a5fa;font-weight:600;">🧪 En calibración · se usa la sustituta ${s}</p>`
         : `<p class="maquina-modelo" style="color:#f87171;font-weight:600;">🧪 En calibración, sin sustituta: bloqueada</p>`;
 }
+
+
+// ── Buscador de Máquinas: por matrícula (sin espacios ni mayúsculas, vale con
+// solo el número) o por nombre. Calidad pide las herramientas por matrícula.
+function _normalizarBusqueda(texto) {
+    return String(texto || '').toUpperCase().replace(/\s+/g, '');
+}
+
+function _textoBusquedaMaquina() {
+    const campo = document.getElementById('buscar-maquina');
+    return campo ? _normalizarBusqueda(campo.value) : '';
+}
+
+function _maquinaCoincide(maquina, busqueda) {
+    return _normalizarBusqueda(maquina.matricula).includes(busqueda)
+        || _normalizarBusqueda(maquina.nombre).includes(busqueda);
+}
+
+function filtrarMaquinas() {
+    if (dataMaquinas) mostrarListaMaquinas(dataMaquinas);
+}
+
+
+// ── Enviar a calibración desde Admin (lo mismo que el botón del aviso de
+// inspección en engastado, ver app/calibracion.py). Devolver la original sigue
+// siendo en engastado, pasándola por el lector.
+let _calibracionMaquinaId = null;
+
+function botonCalibracion(maquina) {
+    const texto = !maquina.calibracion_envio_id ? '🧪 Enviada a calibración'
+        : maquina.calibracion_sustituta ? '🔁 Cambiar sustituta' : '🔁 Anotar sustituta';
+    return `<button type="button" class="btn btn-secondary btn-sm" style="margin:4px 0;font-size:.78rem;padding:4px 10px;"
+                onclick="event.stopPropagation();calibracionDesdeAdmin('${maquina.id}')">${texto}</button>`;
+}
+
+async function _postCalibracionAdmin(maquinaId, accion, cuerpo) {
+    try {
+        const r = await fetch(`/api/maquinas/${encodeURIComponent(maquinaId)}/calibracion/${accion}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ desde: 'admin', ...(cuerpo || {}) })
+        });
+        return await r.json();
+    } catch (e) {
+        return { success: false, motivo: 'No hay conexión con el servidor', consejo: 'Vuelve a intentarlo' };
+    }
+}
+
+function _textoRechazo(d) {
+    return [d.motivo || d.message || 'No se ha podido guardar', d.consejo].filter(Boolean).join('. ');
+}
+
+async function calibracionDesdeAdmin(maquinaId) {
+    const maquina = (dataMaquinas || []).find(m => m.id === maquinaId);
+    if (!maquina) return;
+    const nombre = maquina.matricula ? `${maquina.nombre} (${maquina.matricula})` : maquina.nombre;
+    if (!maquina.calibracion_envio_id) {
+        if (!confirm(`¿Marcar ${nombre} como enviada a calibración?\n\n` +
+                     'Sin sustituta quedará bloqueada en engastado hasta que vuelva.')) return;
+        const d = await _postCalibracionAdmin(maquinaId, 'enviar');
+        if (!d || !d.success) { alert(_textoRechazo(d || {})); return; }
+        await refrescarChips();
+    }
+    _calibracionMaquinaId = maquinaId;
+    document.getElementById('cal-admin-maquina').textContent = `🔧 ${nombre} · en calibración`;
+    document.getElementById('cal-admin-numero').value = '';
+    document.getElementById('cal-admin-mes').value = '';
+    document.getElementById('cal-admin-aviso').style.display = 'none';
+    document.getElementById('modal-calibracion').classList.add('active');
+    setTimeout(() => document.getElementById('cal-admin-numero').focus(), 50);
+}
+
+async function guardarSustitutaAdmin() {
+    const boton = document.getElementById('cal-admin-guardar');
+    const aviso = document.getElementById('cal-admin-aviso');
+    boton.disabled = true;
+    const d = await _postCalibracionAdmin(_calibracionMaquinaId, 'sustituta', {
+        numero: document.getElementById('cal-admin-numero').value,
+        valida_hasta: document.getElementById('cal-admin-mes').value
+    });
+    boton.disabled = false;
+    if (!d || !d.success) {
+        aviso.textContent = _textoRechazo(d || {});
+        aviso.style.display = 'block';
+        return;
+    }
+    cerrarModal('modal-calibracion');
+    await refrescarChips();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const numero = document.getElementById('cal-admin-numero');
+    if (numero) numero.addEventListener('input', () => { numero.value = numero.value.replace(/\D/g, ''); });
+});
 
 
 // ── Etiqueta RFID de la máquina: mismo lector y misma captura que las tarjetas
@@ -755,7 +901,7 @@ async function guardarMaquina() {
     const puestoId = document.getElementById('maquina-puesto').value;
     const nombre = document.getElementById('maquina-nombre').value.trim();
     const modelo = document.getElementById('maquina-modelo').value.trim();
-    const matricula = document.getElementById('maquina-matricula').value.trim();
+    const matricula = _leerMatricula();
     const inspeccion = document.getElementById('maquina-inspeccion').value;
     const descripcion = document.getElementById('maquina-descripcion').value.trim();
     const editId = document.getElementById('modal-maquina').dataset.editId;

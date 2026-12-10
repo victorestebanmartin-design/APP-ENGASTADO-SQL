@@ -257,6 +257,8 @@ async function cargarMaquinas(puestoId) {
  * Seleccionar máquina
  */
 async function seleccionarMaquina(maquina) {
+    // Otra ventana de este PC ya la tiene (v3-modales.js / v3-ventanas.js).
+    if (await avisarMaquinaDeOtraVentana(maquina)) return;
     maquinaSeleccionada = maquina;
 
     // Coger la herramienta (pick-to-light) y pasarla por el lector, si toca.

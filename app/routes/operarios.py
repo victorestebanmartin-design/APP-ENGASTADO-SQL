@@ -783,7 +783,29 @@ def api_sesion_operario_salir():
     el servidor: es una salida real, no solo un olvido local. Si no
     desactivaramos el login, volver a /login antes de que caduque solo (3
     min sin latido) lo adoptaria de nuevo sin pasar la tarjeta -- justo el
-    bug que esto corrige."""
+    bug que esto corrige.
+
+    Con 'solo_esta_ventana' (engastado con dos ventanas en el mismo PC, ver
+    static/js/v3/v3-ventanas.js) se cierra solo el login que manda la ventana
+    ('login_id', vacío si no tenía), y la sesión del navegador solo si es ese
+    mismo login. Si la sesión es del operario de la otra ventana, se queda: si
+    no, la segunda ventana al salir echaba al primero.
+    """
+    datos = request.get_json(silent=True) or {}
+    if datos.get('solo_esta_ventana'):
+        login_ventana = (datos.get('login_id') or '').strip()
+        if login_ventana:
+            with db.engine.connect() as conn:
+                conn.execute(text("UPDATE operario_logins SET activo=0 WHERE id=:id"),
+                             {'id': login_ventana})
+                from app.routes.mangueras_trabajo import cerrar_tramos_login
+                cerrar_tramos_login(conn, login_ventana)
+                conn.commit()
+            if login_ventana == session.get('operario_login_id'):
+                session.pop('operario_actual', None)
+                session.pop('operario_login_id', None)
+        return jsonify({'success': True})
+
     login_id = session.get('operario_login_id')
     if login_id:
         with db.engine.connect() as conn:

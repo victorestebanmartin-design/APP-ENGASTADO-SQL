@@ -20,57 +20,60 @@ let _rfidEstadoInicializado = false;
  * Initialize RFID entry detection
  * Poll /api/operarios/logins to detect automatic RFID-triggered logins
  */
-function iniciar_deteccion_rfid() {
+function iniciar_deteccion_rfid(opciones) {
     console.log('[RFID] Iniciando detección de entrada RFID...');
+    // 'sinLimite': segunda ventana en este PC (v3-estado.js:_arrancarSegundaVentana).
+    // Ahí no hay lista manual, así que el lector no puede dejar de escuchar a
+    // los 30 s: el segundo operario puede tardar en llegar al puesto.
+    const sinLimite = !!(opciones && opciones.sinLimite);
+
+    const arrancar = (pollUrl) => {
+        _detenerSondeoRfidV3 = iniciarDeteccionRfid(pollUrl, async (login) => {
+            // Un login que ya usa otra ventana de este PC no es un operario
+            // nuevo para esta (v3-ventanas.js): se sigue escuchando.
+            const otra = await VentanasV3.reclamarLogin(login.id);
+            if (otra) {
+                console.log(`[RFID] ${login.operario} ya trabaja en la otra ventana de este equipo`);
+                _avisoTarjetaDeOtraVentana(login.operario);
+                arrancar(pollUrl);
+                return;
+            }
+            const puestoNombre = login.puesto_nombre || null;
+            console.log(`[RFID] ✓ Operario detectado: ${login.operario}` +
+                (puestoNombre ? ` (puesto: ${puestoNombre})` : ''));
+            mostrar_rfid_confirmado(login.operario, login.id, login.puesto_id || null, puestoNombre);
+        }, sinLimite ? {} : {
+            timeoutMs: 30000,
+            onTimeout: () => {
+                console.log('[RFID] Polling timeout - RFID reader may not be connected');
+                mostrar_rfid_timeout();
+            }
+        });
+    };
 
     fetch('/api/puesto/pc')
         .then(r => r.json())
         .then(d => {
             const puestoId = d && d.success ? (d.puesto_id || null) : null;
             _rfidPuestoPcId = puestoId;
-            const pollUrl = puestoId
-                ? `/api/operarios/logins?puesto_id=${encodeURIComponent(puestoId)}`
-                : '/api/operarios/logins';
-
             _iniciarSondeoEstadoRfid();
-
-            _detenerSondeoRfidV3 = iniciarDeteccionRfid(pollUrl, (login) => {
-                const operarioNombre = login.operario;
-                const loginId = login.id;
-                const puestoIdLogin = login.puesto_id || null;
-                const puestoNombre = login.puesto_nombre || null;
-
-                console.log(`[RFID] ✓ Operario detectado: ${operarioNombre}` +
-                    (puestoNombre ? ` (puesto: ${puestoNombre})` : ''));
-                mostrar_rfid_confirmado(operarioNombre, loginId, puestoIdLogin, puestoNombre);
-            }, {
-                timeoutMs: 30000,
-                onTimeout: () => {
-                    console.log('[RFID] Polling timeout - RFID reader may not be connected');
-                    mostrar_rfid_timeout();
-                }
-            });
+            arrancar(puestoId
+                ? `/api/operarios/logins?puesto_id=${encodeURIComponent(puestoId)}`
+                : '/api/operarios/logins');
         })
         .catch(() => {
             _rfidPuestoPcId = null;
             _iniciarSondeoEstadoRfid();
-            _detenerSondeoRfidV3 = iniciarDeteccionRfid('/api/operarios/logins', (login) => {
-                const operarioNombre = login.operario;
-                const loginId = login.id;
-                const puestoIdLogin = login.puesto_id || null;
-                const puestoNombre = login.puesto_nombre || null;
-
-                console.log(`[RFID] ✓ Operario detectado: ${operarioNombre}` +
-                    (puestoNombre ? ` (puesto: ${puestoNombre})` : ''));
-                mostrar_rfid_confirmado(operarioNombre, loginId, puestoIdLogin, puestoNombre);
-            }, {
-                timeoutMs: 30000,
-                onTimeout: () => {
-                    console.log('[RFID] Polling timeout - RFID reader may not be connected');
-                    mostrar_rfid_timeout();
-                }
-            });
+            arrancar('/api/operarios/logins');
         });
+}
+
+function _avisoTarjetaDeOtraVentana(nombre) {
+    const rfidMsgDiv = document.getElementById('rfid-entrada-msg');
+    if (!rfidMsgDiv) return;
+    rfidMsgDiv.textContent = `⚠ ${nombre} ya está trabajando en la otra ventana de este equipo. `
+                           + 'Aquí tiene que pasar la tarjeta otro operario.';
+    rfidMsgDiv.style.color = '#b45309';
 }
 
 /**
@@ -111,7 +114,20 @@ function mostrar_rfid_timeout() {
 }
 
 function _render_estado_rfid(evento) {
-    if (!evento || evento.estado === 'ok') return;
+    if (!evento) return;
+    if (evento.estado === 'ok') {
+        // La tarjeta de quien ya trabaja en la otra ventana de este PC: el
+        // servidor reutiliza su login y aquí no aparece nada nuevo. Sin este
+        // aviso la ventana se queda muda y parece que el lector no lee.
+        if (!operarioActual && evento.error_code === 'OK_REUSED' && evento.operario_nombre) {
+            VentanasV3.otras().then(otras => {
+                if (!operarioActual && otras.some(o => o.operario === evento.operario_nombre)) {
+                    _avisoTarjetaDeOtraVentana(evento.operario_nombre);
+                }
+            });
+        }
+        return;
+    }
     const rfidMsgDiv = document.getElementById('rfid-entrada-msg');
     if (!rfidMsgDiv) return;
 

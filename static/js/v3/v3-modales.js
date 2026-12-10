@@ -48,6 +48,8 @@ async function confirmarOperario() {
 
 async function salirEngastadoV3() {
     if (!confirm('¿Cerrar sesión y salir del módulo de Engastado?')) return;
+    // Antes de olvidar el login: con él se sabe qué cerrar (ver más abajo).
+    const cuerpoSalida = VentanasV3.cuerpoSalida();
 
     // Comprobar las gavetas y la herramienta: lo que siga fuera (gaveta del
     // terminal o máquina) se queda pidiendo su devolución en el puesto, con luz,
@@ -78,8 +80,14 @@ async function salirEngastadoV3() {
 
     // Además del login de trabajo, cerrar la sesión global del navegador: si
     // no, en un PC dedicado el siguiente que llegara entraría sin tarjeta.
+    // Con dos ventanas en el PC solo se cierra lo de ESTA (v3-ventanas.js):
+    // la sesión, si es del operario de la otra, se queda.
     try {
-        await fetch('/api/sesion/operario/salir', { method: 'POST' });
+        await fetch('/api/sesion/operario/salir', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cuerpoSalida || {})
+        });
     } catch (_) { /* continuar igualmente */ }
 
     // beforeunload también limpia bloqueos/sesión de trabajo al abandonar.
@@ -362,6 +370,9 @@ async function seleccionarPuestoAutomatico(puestoId) {
 }
 
 async function abrirModalMaquina() {
+    // Vuelve a elegir: la máquina que tuviera queda libre para la otra ventana
+    // de este PC, si la hay (v3-ventanas.js).
+    VentanasV3.soltarMaquina();
     _mostrarModalWizard('modal-maquina');
 
     const subtitulo = document.getElementById('modal-maquina-subtitulo');
@@ -419,6 +430,37 @@ async function abrirModalMaquina() {
         </div>`;
     }).join('');
     lista.innerHTML = `<div class="modal-maquina-grid">${lista.innerHTML}</div>`;
+    marcarMaquinasDeOtraVentana(lista);
+}
+
+/**
+ * Si otra ventana de engastado de este PC tiene ya esa máquina, lo avisa y
+ * devuelve true (no se puede elegir). Ver v3-ventanas.js.
+ */
+async function avisarMaquinaDeOtraVentana(maquina) {
+    const otra = await VentanasV3.reclamarMaquina(maquina && maquina.id);
+    if (!otra) return false;
+    mostrarMensaje(`🔧 ${maquina.nombre} la está usando ${otra.operario || 'otro operario'} `
+                 + 'en la otra ventana de este equipo. Elige otra máquina, o cambia de '
+                 + 'máquina en esa ventana.', 'error');
+    return true;
+}
+
+/** Marca en la lista las máquinas que ya tiene la otra ventana de este PC. */
+async function marcarMaquinasDeOtraVentana(lista) {
+    const otras = (await VentanasV3.otras()).filter(o => o.maquina_id);
+    if (!otras.length) return;
+    lista.querySelectorAll('.modal-maquina-item').forEach((el, i) => {
+        const m = _maquinasCache[i];
+        const otra = m && otras.find(o => o.maquina_id === m.id);
+        if (!otra) return;
+        el.style.opacity = '0.55';
+        const marca = document.createElement('div');
+        marca.className = 'modal-maquina-item-desc';
+        marca.style.cssText = 'color:#b45309;font-weight:600;';
+        marca.textContent = `👤 En uso por ${otra.operario || 'otro operario'} en la otra ventana`;
+        el.appendChild(marca);
+    });
 }
 
 async function seleccionarMaquinaDesdeModal(idx) {
@@ -428,6 +470,12 @@ async function seleccionarMaquinaDesdeModal(idx) {
 /** 'yaLeida': se ha elegido pasándola por el lector (v3-maquina-rfid.js). */
 async function continuarConMaquina(maquina, yaLeida) {
     pararEscuchaMaquina();
+    // La misma máquina no puede estar en dos ventanas de este PC: la segunda
+    // le quitaría a la primera su sesión de bloqueo de paquetes.
+    if (await avisarMaquinaDeOtraVentana(maquina)) {
+        await abrirModalMaquina();
+        return;
+    }
     maquinaSeleccionada = maquina;
 
     // Coger la herramienta (pick-to-light) y pasarla por el lector, si toca.
