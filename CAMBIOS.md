@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.55.1 - 2026-12-10
+- Pantallas del carro: al devolver, los paquetes que van a la caja salen con «A LA CAJA» en verde (en la grande, con el marco parpadeando y cuántos son arriba)
+
 ## 1.55.0 - 2026-12-10
 - Al devolver un grupo, los paquetes que ya tienen todos sus terminales puestos (de cualquier puesto) salen en verde parpadeando: van a la caja de debajo del carro, no al carro. Así, al acabar el último terminal la caja ya está completa
 - Si el corte tiene reparto en varias cajas, o el paquete lleva observación de embalaje, sigue volviendo al carro como siempre

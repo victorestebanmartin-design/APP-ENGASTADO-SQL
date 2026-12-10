@@ -63,7 +63,7 @@ except ImportError:
 # ── CONFIG ────────────────────────────────────────────────────────────────────
 # Version del firmware de aplicacion. SUBELA en cada release: el servidor la lee
 # para saber si una pantalla esta al dia y el OTA por WiFi la usa como identidad.
-FW_VERSION = "2026-11-18a"
+FW_VERSION = "2026-12-10a"
 
 SSID     = "YOUR_SSID"
 PASSWORD = "YOUR_PASSWORD"
@@ -848,12 +848,19 @@ def draw_package():
     elem = str(p.get('elem') or '')[:13]
     cod  = str(p.get('cod')  or '')[:13]
     bloq = bool(p.get('bloqueado'))
+    # Al devolver: ya tiene todos sus terminales, va a la caja y no al carro
+    caja = bool(p.get('caja')) and not bloq
 
     # Etiqueta gigante, auto-escalada al ancho (1-2 chars → x10, 3 → x8, 4 → x6)
     s = max(2, min(10, 232 // (9*len(etiq))))
     y = PKG_ETIQ + (80 - 8*s)//2
-    color = LGRAY if bloq else ORANGE
+    color = LGRAY if bloq else (GREEN if caja else ORANGE)
     text_center(y, etiq, color, BLACK, scale=s)
+
+    if caja:
+        hrect(2, PKG_Y0 + 2, 236, PKG_Y1 - PKG_Y0 - 4, GREEN)
+        hrect(3, PKG_Y0 + 3, 234, PKG_Y1 - PKG_Y0 - 6, GREEN)
+        text_center(PKG_TAG, "A LA CAJA", GREEN, BLACK, scale=2)
 
     if bloq:
         text_center(PKG_TAG, "BLOQUEADO", RED, BLACK, scale=2)
@@ -1112,6 +1119,7 @@ def _fp_op(o):
                                   d.get('lote') or '', _fase_de(o),
                                   ",".join(str(p.get('etiqueta')) + str(p.get('elem'))
                                            + ('B' + str(p.get('por') or '') if p.get('bloqueado') else '')
+                                           + ('C' if p.get('caja') else '')
                                            for p in pkgs))
 
 def _fingerprint(ops):

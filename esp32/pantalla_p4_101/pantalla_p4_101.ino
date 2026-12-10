@@ -13,7 +13,12 @@
  *    "ops":[{"operario":"puesto_3","data":{"puesto_nombre":"...","puesto_id":"...",
  *       "fase":"recoger|trabajando|devolver","lote":"...","boton":1,
  *       "grupo":1,"grupos":5,"paquetes":[{"etiqueta":12,"elem":"S206","cod":"...",
- *          "cables":3,"term":5,"color":"#2563eb","tcolor":"#ffffff","bloqueado":false}]}}]}
+ *          "cables":3,"term":5,"color":"#2563eb","tcolor":"#ffffff","bloqueado":false,
+ *          "caja":false}]}}]}
+ *
+ *   "caja":true (solo al devolver) = el paquete ya tiene todos sus terminales:
+ *   va a la caja de debajo del carro, no al carro. La celda lleva un marco
+ *   verde parpadeando y "A LA CAJA" en vez de los contadores.
  *
  *   - "sel" vacio  -> LISTA: una fila por puesto (boton, nombre, fase, nº paq).
  *   - "sel" = clave -> DETALLE: ese puesto con sus paquetes en un grid de 5
@@ -103,6 +108,7 @@ static constexpr int MAX_ROWS = 7;
 static constexpr int MAX_TILE = 5;
 
 struct Paq { char etiqueta[10]; char elem[24]; char cod[18]; int cables; int term; bool bloq;
+             bool caja;                         // completo: a la caja, no al carro
              uint32_t rgb; uint32_t trgb; };   // rgb = color de la etiqueta; trgb = color de texto
 struct Op {
     char clave[40]; char puesto[40]; char fase[16]; char lote[20];
@@ -308,8 +314,8 @@ static uint32_t huellaActual() {
         h = fnv(t, h);
         for (int k = 0; k < o.nbuf; k++) {
             const Paq &q = o.paq[k];
-            snprintf(t, sizeof(t), "%s|%s|%d|%d|%d|%lu", q.etiqueta, q.elem,
-                     q.cables, q.term, (int)q.bloq, (unsigned long)q.rgb);
+            snprintf(t, sizeof(t), "%s|%s|%d|%d|%d|%d|%lu", q.etiqueta, q.elem,
+                     q.cables, q.term, (int)q.bloq, (int)q.caja, (unsigned long)q.rgb);
             h = fnv(t, h);
         }
     } else {
@@ -399,6 +405,10 @@ static void ok_tx_paso() {
 
 static void ok_anim_opa_cb(void *obj, int32_t v) {
     lv_obj_set_style_bg_opa((lv_obj_t *)obj, v, 0);
+}
+// Marco de las celdas "A LA CAJA": parpadea para que se distinga de un vistazo.
+static void caja_anim_cb(void *obj, int32_t v) {
+    lv_obj_set_style_border_opa((lv_obj_t *)obj, v, 0);
 }
 static void ok_click_cb(lv_event_t *e) {
     (void)e;
@@ -763,8 +773,8 @@ static void celdaPaquete(lv_obj_t *parent, const Paq &p, int cw, int ch) {
     lv_obj_set_style_bg_color(cell, bg, 0);
     lv_obj_set_style_bg_opa(cell, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(cell, 18, 0);
-    lv_obj_set_style_border_width(cell, p.bloq ? 2 : 0, 0);
-    lv_obj_set_style_border_color(cell, COL_ROJO, 0);
+    lv_obj_set_style_border_width(cell, p.caja ? 10 : (p.bloq ? 2 : 0), 0);
+    lv_obj_set_style_border_color(cell, p.caja ? COL_VERDE : COL_ROJO, 0);
     lv_obj_set_style_shadow_width(cell, 16, 0);
     lv_obj_set_style_shadow_opa(cell, LV_OPA_30, 0);
     lv_obj_set_style_shadow_color(cell, lv_color_black(), 0);
@@ -793,6 +803,21 @@ static void celdaPaquete(lv_obj_t *parent, const Paq &p, int cw, int ch) {
     lv_obj_set_style_text_color(n, tc, 0);
     lv_obj_set_width(n, LV_PCT(100));
     lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_CENTER, 0);
+
+    // Completo: "A LA CAJA" en vez de los contadores, y el marco parpadeando
+    if (p.caja) {
+        chip(cell, "A LA CAJA", COL_VERDE, F_MD);
+        lv_anim_t an;
+        lv_anim_init(&an);
+        lv_anim_set_var(&an, cell);
+        lv_anim_set_exec_cb(&an, caja_anim_cb);
+        lv_anim_set_values(&an, LV_OPA_20, LV_OPA_COVER);
+        lv_anim_set_duration(&an, 450);
+        lv_anim_set_playback_duration(&an, 450);
+        lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_start(&an);
+        return;
+    }
 
     // Contadores abajo
     lv_obj_t *m = lv_label_create(cell);
@@ -824,6 +849,14 @@ static void ui_detalle(int idx) {
     lv_obj_remove_flag(head, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_t *nm = txt(head, o.puesto[0] ? o.puesto : "(sin nombre)", F_LG, COL_TXT);
     lv_obj_set_flex_grow(nm, 1);
+    int ncaja = 0;
+    for (int t = 0; t < o.nbuf; t++) if (o.paq[t].caja) ncaja++;
+    if (ncaja > 0) {
+        char tc[24];
+        snprintf(tc, sizeof(tc), "%d A LA CAJA", ncaja);
+        chip(head, tc, COL_VERDE, F_MD);
+        lv_obj_set_style_pad_column(head, 12, 0);   // separa los dos chips
+    }
     chip(head, labelFase(o.fase), cf, F_MD);
 
     lv_obj_t *meta = lv_label_create(c);
@@ -1173,6 +1206,7 @@ static void procesarLinea(const String &msg) {
             q.cables = p["cables"] | 0;
             q.term   = p["term"]   | 0;
             q.bloq   = p["bloqueado"] | false;
+            q.caja   = !q.bloq && (p["caja"] | false);   // falta el campo = al carro
             q.rgb    = parseHexColor(p["color"],  0x2B3550);
             q.trgb   = parseHexColor(p["tcolor"], 0xF4F7FB);
             d.nbuf++;
