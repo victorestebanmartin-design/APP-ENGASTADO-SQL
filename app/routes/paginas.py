@@ -362,7 +362,8 @@ def admin_logout():
 @requiere_pin_admin
 def gestion_puestos():
     """Gestión de puestos y máquinas"""
-    return render_template('gestion-puestos.html')
+    from app.calibracion import PREFIJO_SUSTITUTA
+    return render_template('gestion-puestos.html', prefijo_matricula=PREFIJO_SUSTITUTA.upper())
 
 
 @bp.route('/visualizacion')

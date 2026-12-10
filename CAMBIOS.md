@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.54.2 - 2026-12-10
+- Ficha de la máquina: la matrícula ya trae delante MRKTENCRIM y solo hay que escribir el número, como en la sustituta. Una matrícula de otro formato se puede seguir escribiendo entera
+
 ## 1.54.1 - 2026-12-09
 - Devolver la herramienta original de calibración: primero se anota el mes nuevo y después se pasa por el lector de tu puesto. Solo si ese lector no responde se elige otro, y hay 30 segundos para pasarla; una lectura de otro operario en otro puesto ya no vale
 

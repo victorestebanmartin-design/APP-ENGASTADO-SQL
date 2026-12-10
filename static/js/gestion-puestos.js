@@ -477,6 +477,46 @@ function actualizarSelectorPuestos() {
 /**
  * Mostrar modal para crear/editar máquina
  */
+/*
+ * Matrícula: el prefijo de las herramientas (el mismo que en la sustituta) va
+ * fijo delante y solo se escribe el número. Si lo escrito empieza por letra es
+ * una matrícula entera de otro formato: se guarda tal cual y el prefijo se oculta.
+ */
+function _prefijoMatricula() {
+    return document.getElementById('maquina-matricula').dataset.prefijo || '';
+}
+
+function _matriculaEsEntera(valor) {
+    return /^[A-Za-zÑñ]/.test(valor);
+}
+
+function _refrescarPrefijoMatricula() {
+    const valor = document.getElementById('maquina-matricula').value.trim();
+    document.getElementById('maquina-matricula-prefijo').style.display =
+        _matriculaEsEntera(valor) ? 'none' : '';
+}
+
+function _ponerMatricula(matricula) {
+    const prefijo = _prefijoMatricula();
+    let valor = (matricula || '').trim();
+    if (prefijo && valor.toUpperCase().startsWith(prefijo.toUpperCase())) {
+        valor = valor.slice(prefijo.length);
+    }
+    document.getElementById('maquina-matricula').value = valor;
+    _refrescarPrefijoMatricula();
+}
+
+function _leerMatricula() {
+    const valor = document.getElementById('maquina-matricula').value.trim();
+    if (!valor || _matriculaEsEntera(valor)) return valor;
+    return _prefijoMatricula() + valor;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const campo = document.getElementById('maquina-matricula');
+    if (campo) campo.addEventListener('input', _refrescarPrefijoMatricula);
+});
+
 function mostrarModalMaquina(maquinaId = null) {
     const modal = document.getElementById('modal-maquina');
     const titulo = modal.querySelector('h3');
@@ -488,7 +528,7 @@ function mostrarModalMaquina(maquinaId = null) {
     actualizarSelectorPuestos();
 
     const maquinaRfid = maquinaId && dataMaquinas ? dataMaquinas.find(m => m.id === maquinaId) : null;
-    document.getElementById('maquina-matricula').value = maquinaRfid ? (maquinaRfid.matricula || '') : '';
+    _ponerMatricula(maquinaRfid ? maquinaRfid.matricula : '');
     document.getElementById('maquina-inspeccion').value = maquinaRfid ? (maquinaRfid.inspeccion_valida_hasta || '') : '';
     _pintarRfidMaquina(maquinaRfid);
 
@@ -755,7 +795,7 @@ async function guardarMaquina() {
     const puestoId = document.getElementById('maquina-puesto').value;
     const nombre = document.getElementById('maquina-nombre').value.trim();
     const modelo = document.getElementById('maquina-modelo').value.trim();
-    const matricula = document.getElementById('maquina-matricula').value.trim();
+    const matricula = _leerMatricula();
     const inspeccion = document.getElementById('maquina-inspeccion').value;
     const descripcion = document.getElementById('maquina-descripcion').value.trim();
     const editId = document.getElementById('modal-maquina').dataset.editId;

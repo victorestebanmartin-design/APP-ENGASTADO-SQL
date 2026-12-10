@@ -971,7 +971,12 @@
             </div>
             <div class="p-form-group">
                 <label for="maquina-matricula">Matrícula</label>
-                <input type="text" id="maquina-matricula" maxlength="40" placeholder="La que lleva grabada la máquina" style="text-transform:uppercase;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                    <span id="maquina-matricula-prefijo" style="font-weight:bold; white-space:nowrap;">{{ prefijo_matricula }}</span>
+                    <input type="text" id="maquina-matricula" maxlength="40" data-prefijo="{{ prefijo_matricula }}"
+                           placeholder="número" autocomplete="off" style="text-transform:uppercase; flex:1;">
+                </div>
+                <small style="opacity:.7;">Escribe solo el número. Si la matrícula no empieza por {{ prefijo_matricula }}, escríbela entera.</small>
             </div>
             <div class="p-form-group">
                 <label for="maquina-inspeccion">Inspección válida hasta (mes de la etiqueta)</label>
