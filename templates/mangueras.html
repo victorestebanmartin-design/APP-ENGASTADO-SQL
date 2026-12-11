@@ -170,7 +170,9 @@
   <div class="mg-topbar">
     <div class="mg-topbar-inner">
       <div class="mg-topbar-title">🛠️ Preparación de Mangueras</div>
+      {% if es_admin %}
       <a href="{{ url_for('main.mangueras_editor') }}" class="mg-back-btn">Editor administrativo</a>
+      {% endif %}
       <a href="{{ url_for('main.mangueras_propuestas') }}" class="mg-back-btn" data-mangueras-pendientes>Propuestas de mangueras</a>
       {% if pc_dedicado %}
       <a href="#" class="mg-back-btn" title="Cerrar sesión y volver al lector de tarjetas"
@@ -229,7 +231,7 @@
 
         <!-- Info cable -->
         <div class="cable-info" id="mg-cable-info"></div>
-        <button type="button" id="mg-editar" class="nav-btn">Editar</button>
+        <button type="button" id="mg-editar" class="nav-btn" title="Pedir que se cambie la preparación de esta manguera">✏️ Proponer cambio</button>
         <div id="mg-propuestas" aria-live="polite"></div>
 
         <!-- Obs raw -->
@@ -262,7 +264,9 @@
           <div class="modal-operario-icon">🔌</div>
           <h2>Cargar Corte de cable a trabajar</h2>
           <p>Elige cómo quieres cargarlo</p>
+          {% if es_admin %}
           <a href="{{ url_for('main.mangueras_editor') }}">Editar preparación y descargar Excel</a>
+          {% endif %}
         </div>
         <div class="modal-bono-opciones">
           <button type="button" id="btn-corte-input" class="modal-bono-opcion">

@@ -28,6 +28,10 @@
       <span id="me-draft"></span>
       <button id="me-download" type="button" disabled>Guardar Excel...</button>
     </div>
+    {% if not es_admin and not proponer %}
+    <p class="me-error" role="note">Este es el editor de administración. Para pedir un cambio en una manguera,
+      vuelve a <a href="{{ url_for('main.mangueras') }}">Mangueras</a> y pulsa «✏️ Proponer cambio» en esa manguera.</p>
+    {% endif %}
     <p id="me-status" role="status" aria-live="polite">Selecciona un Excel o un corte.</p>
     <div id="me-workspace" class="me-workspace" hidden>
       <aside class="me-sidebar">

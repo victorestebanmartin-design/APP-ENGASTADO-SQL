@@ -135,15 +135,20 @@ def mangueras():
     """Preparación de mangueras. Sin puestos, igual que manguitos."""
     from app.routes.puestos import _pc_identidad
     _, puesto_id, puesto_nombre = _pc_identidad()
+    # El editor administrativo solo se enseña a quien tiene sesión de Admin:
+    # un operario que entraba ahí para pedir un cambio veía «Ningún Excel
+    # abierto» y creía que faltaba el Excel. Él propone con «Proponer cambio».
     return render_template('mangueras.html', puesto_id=puesto_id,
                            puesto_nombre=puesto_nombre,
-                           pc_dedicado=pc_dedicado_a('mangueras'))
+                           pc_dedicado=pc_dedicado_a('mangueras'),
+                           es_admin=sesion_admin_valida())
 
 
 @bp.route('/mangueras/editor')
 @requiere_modulo('mangueras')
 def mangueras_editor():
-    return render_template('mangueras-editor.html')
+    return render_template('mangueras-editor.html', es_admin=sesion_admin_valida(),
+                           proponer=request.args.get('proponer') == '1')
 
 
 def _excel_editor_solicitud():
