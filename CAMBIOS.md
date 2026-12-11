@@ -6,6 +6,9 @@ cambia para quien usa la app, no como esta hecho por dentro.
 
 Formato: `## X.Y.Z - AAAA-MM-DD` y debajo una linea `- ` por cambio.
 
+## 1.57.3 - 2026-12-11
+- Manguitos y mangueras: si pasas unos minutos sin tocar la pantalla ya no se cierra la sesión; solo sale un aviso «¿Sigues ahí?» y el trabajo en marcha no se pierde.
+
 ## 1.57.2 - 2026-12-11
 - Mangueras: para pedir un cambio en una manguera, el botón ahora se llama «✏️ Proponer cambio» y abre directamente esa manguera.
 - Mangueras: el «Editor administrativo» solo lo ve quien ha entrado en Administración. Si un operario llega a él, se le explica que vuelva y use «Proponer cambio» (antes veía «Ningún Excel abierto» y parecía que faltaba el Excel).

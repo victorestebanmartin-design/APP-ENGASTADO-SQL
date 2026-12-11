@@ -620,14 +620,7 @@
     }
   }, 60000);
 
-  // Puesto olvidado: tras unos minutos sin tocarlo se cierra la sesión, y el
-  // tiempo sin actividad no cuenta como preparación.
-  if (window.inactividadOperario) window.inactividadOperario.iniciar({
-    antesDeSalir: async function (inactivoSegundos) {
-      if (!document.getElementById('mg-pausar').disabled) {
-        await actualizarTrabajo('pausar', { inactivo_segundos: inactivoSegundos });
-      }
-    }
-  });
+  // Puesto olvidado: solo avisa, nunca cierra la sesion (se perderia el trabajo en marcha).
+  if (window.inactividadOperario) window.inactividadOperario.iniciar();
 
 })();
